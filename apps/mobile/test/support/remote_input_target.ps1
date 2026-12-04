@@ -1,0 +1,67 @@
+param([switch]$PresentationKeys)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+function Send-Event($message) {
+    [Console]::WriteLine(($message | ConvertTo-Json -Compress -Depth 4))
+}
+
+function Get-RemotePoint($control, $x, $y) {
+    $point = $control.PointToScreen([Drawing.Point]::new($x, $y))
+    $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    @{
+        x = ($point.X - $bounds.Left) / ($bounds.Width - 1)
+        y = ($point.Y - $bounds.Top) / ($bounds.Height - 1)
+    }
+}
+
+$form = [Windows.Forms.Form]::new()
+$form.Text = 'PC Power Control input test'
+$form.StartPosition = 'CenterScreen'
+$form.ClientSize = [Drawing.Size]::new(460, 245)
+$form.TopMost = $true
+$edit = [Windows.Forms.TextBox]::new()
+$edit.SetBounds(20, 18, 420, 38)
+$panel = [Windows.Forms.Panel]::new()
+$panel.SetBounds(20, 72, 420, 120)
+$panel.BackColor = [Drawing.Color]::LightGray
+$next = [Windows.Forms.TextBox]::new()
+$next.SetBounds(20, 194, 420, 32)
+$edit.TabIndex = 0
+$next.TabIndex = 1
+$form.Controls.AddRange([Windows.Forms.Control[]]@($edit, $panel, $next))
+$next.add_GotFocus({ Send-Event @{ type = 'next_focus' } })
+$next.add_KeyDown({
+    if ($_.KeyCode -eq [Windows.Forms.Keys]::Enter) {
+        Send-Event @{ type = 'next_enter'; value = $next.Text }
+        $_.SuppressKeyPress = $true
+    }
+})
+
+if ($PresentationKeys) {
+    $edit.add_PreviewKeyDown({
+        if ([string]$_.KeyCode -in @('Left', 'Right')) { $_.IsInputKey = $true }
+    })
+    $edit.add_KeyDown({
+        if ([string]$_.KeyCode -in @('Left', 'Right', 'B')) {
+            Send-Event @{ type = 'presentation_key'; key = [string]$_.KeyCode }
+            $_.SuppressKeyPress = $true
+        }
+    })
+}
+$edit.add_TextChanged({ Send-Event @{ type = 'text'; value = $edit.Text } })
+$panel.add_MouseMove({ Send-Event @{ type = 'move'; x = $_.X; y = $_.Y } })
+$panel.add_MouseDown({ Send-Event @{ type = 'down'; button = [string]$_.Button } })
+$panel.add_MouseUp({ Send-Event @{ type = 'up'; button = [string]$_.Button } })
+$form.add_Shown({
+    $form.Activate()
+    $null = $edit.Focus()
+    Send-Event @{
+        type = 'ready'
+        panel = Get-RemotePoint $panel 130 60
+        edit = Get-RemotePoint $edit 300 9
+    }
+})
+try { [Windows.Forms.Application]::Run($form) } finally { $form.Dispose() }

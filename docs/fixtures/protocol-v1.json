@@ -1,0 +1,96 @@
+{
+  "fingerprint": "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3",
+  "hostId": "8afc8607-77f2-45dc-985d-ed3752bb40ab",
+  "clientId": "fa51563c-00c6-4b82-8b90-80f6fe21bbdf",
+  "phoneNonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "hostNonce": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+  "phoneCommitment": "d3fd2fedd227cefaef315a4e44b27f82ef1cf4d82a4254b7671f87b1707ac0e7",
+  "hostCommitment": "388e902677afa9e21eaa57b7e00f04f11e96922a1cf0e3756dda51395e4a06c9",
+  "code": "98773112",
+  "ping": {
+    "v": 1,
+    "type": "ping",
+    "id": 4,
+    "test": true
+  },
+  "pong": {
+    "v": 1,
+    "type": "pong",
+    "id": 4
+  },
+  "barcodeScan": {
+    "v": 1,
+    "type": "barcode_scan",
+    "id": "d34d9fc9-5662-435d-8cee-467e0663ca8c",
+    "text": "  00123 / café 🐈  "
+  },
+  "barcodeTyped": {
+    "v": 1,
+    "type": "barcode_result",
+    "id": "d34d9fc9-5662-435d-8cee-467e0663ca8c",
+    "status": "typed"
+  },
+  "barcodeWithControl": {
+    "v": 1,
+    "type": "barcode_scan",
+    "id": "c2ef890c-8f18-47c4-8f97-466826072ab5",
+    "text": "00123\t456"
+  },
+  "barcodeRejected": {
+    "v": 1,
+    "type": "barcode_result",
+    "id": "c2ef890c-8f18-47c4-8f97-466826072ab5",
+    "status": "rejected",
+    "code": "invalid_text"
+  },
+  "quickRequest": {
+    "v": 1,
+    "type": "quick_request",
+    "id": "8e11586e-d115-43ed-8e8b-c339fe2be6fa",
+    "op": "media",
+    "key": "play_pause"
+  },
+  "quickResult": {
+    "v": 1,
+    "type": "quick_result",
+    "id": "8e11586e-d115-43ed-8e8b-c339fe2be6fa",
+    "data": {}
+  },
+  "quickRejected": {
+    "v": 1,
+    "type": "quick_result",
+    "id": "8e11586e-d115-43ed-8e8b-c339fe2be6fa",
+    "code": "favorite_missing"
+  },
+  "clipboardPush": {
+    "v": 1,
+    "type": "clipboard_push",
+    "id": "9afcc9df-fcb8-4673-adb4-0078971b51f1",
+    "text": "https://example.test/work?q=é\n  العربية 🐈\t  "
+  },
+  "clipboardOffer": {
+    "v": 1,
+    "type": "clipboard_offer",
+    "id": "9afcc9df-fcb8-4673-adb4-0078971b51f1",
+    "text": "https://example.test/work?q=é\n  العربية 🐈\t  "
+  },
+  "clipboardResult": {
+    "v": 1,
+    "type": "clipboard_result",
+    "id": "9afcc9df-fcb8-4673-adb4-0078971b51f1",
+    "status": "copied"
+  },
+  "presentationRequest": {
+    "v": 1,
+    "type": "quick_request",
+    "id": "d3704d88-04e3-40ed-899f-ef7a5afaa042",
+    "op": "presentation",
+    "key": "toggle_blank"
+  },
+  "presentationUnavailable": {
+    "v": 1,
+    "type": "quick_result",
+    "id": "d3704d88-04e3-40ed-899f-ef7a5afaa042",
+    "code": "presentation_unavailable"
+  }
+}

@@ -49,3 +49,19 @@ Android receives share intents for text and content URIs and asks which paired P
 ## 12. Presentation remote
 
 Android has a presentation screen for previous and next slide, the blank-screen shortcut, and an elapsed timer. The Windows host sends the slide-show keystrokes through the paired control connection. The timer runs locally during a reconnect. See the [Android guide](../apps/mobile/README.md#present-slides) and [presentation protocol](protocol.md#presentation-remote).
+
+## 13. Android screens and controls
+
+The connected PC screen now puts Remote Desktop above the PC tools. Feature screens share a responsive Android layout and give each workflow its own controls and feedback. The camera view adds a framing guide and flashlight control. Scan history supports search and copying the full code. These changes build on the shared theme and use the existing routes, connection state, and Windows host protocol.
+
+## 14. Remote desktop playback audio
+
+The phone can turn Windows playback audio on and off from the remote viewer. The host captures the default Windows playback mix and sends it over a separate ticketed TLS connection. Android plays the stream through its media output. See the [audio protocol](protocol.md#playback-audio) and run the workspace checks with `PC_POWER_VERIFY_AUDIO=1` to test capture with a short tone.
+
+## 15. Viewer controls and phone gamepad
+
+The viewer adds a keyboard shortcut panel and extra mouse clicks. The connected PC dashboard opens the Android controller in Keyboard mode or Xbox mode. The paired host owns one controller and releases input when the viewer closes or misses its reports. Run the workspace checks with `PC_POWER_VERIFY_GAMEPAD=1` on an unlocked Windows desktop to check key press and release against a disposable window.
+
+## 16. Local co-op and Quick trackpad
+
+Two independently paired phones can create separate Xbox controllers with independent reports and cleanup. Quick trackpad reuses desktop control ownership and monitor selection while skipping video capture and media connections. Android provides pointer gestures, scrolling, drag and the Windows keyboard controls.

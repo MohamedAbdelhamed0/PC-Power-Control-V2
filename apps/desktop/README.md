@@ -19,6 +19,16 @@ While hosting is on, paired phones can view and control a display. The Host scre
 
 The phone selects Fast, Balanced, or Sharp. The Rust host applies the requested resolution, frame rate, and JPEG quality to the selected monitor and controls when the new stream becomes active.
 
+A paired phone can turn on playback audio from inside the live viewer. It receives the mix from the default Windows playback output. Audio stops when you end control, revoke the phone, or stop hosting. If you change your Windows output device, toggle the phone’s speaker off and back on.
+
+## Quick trackpad
+
+A paired phone can send mouse and keyboard input while you watch the Windows display. Quick trackpad uses the same allowed desktop session, without capturing the screen or forwarding audio. Select **End control** on Windows to release the pointer and stop input.
+
+## Phone game controller
+
+Paired Android phones can use the **Game controller** screen while hosting is active. **Keyboard** sends held keys to the focused Windows game, where you can change the game's bindings to match the phone's mapping. **Xbox controller** uses an existing [ViGEmBus driver](https://github.com/nefarius/ViGEmBus#readme) to present a virtual Xbox 360 controller. The driver is retired and separately installed. Keyboard mode is available without it. Two paired phones can play together in Xbox mode with separate XInput slots. Keyboard mode uses the shared Windows keyboard and occupies the controller session by itself. Windows releases inputs when the phone disconnects, leaves the controller, or stops sending reports. With ViGEmBus installed, set `PC_POWER_VERIFY_GAMEPAD_XBOX=1` before the workspace checks to verify the native controller through XInput. The optional `PC_POWER_VERIFY_COOP=1` test checks two separately paired XInput controllers. The `PC_POWER_VERIFY_TRACKPAD=1` test types into a disposable window through the input-only session. Run the focused host test on an unlocked desktop when checking native input.
+
 ## Receive barcodes and QR codes
 
 While hosting, open **Barcode**, choose one paired phone, and select the key to append after each scan. The default is **None**. Choose **Enter** to submit a field or **Tab** to move focus when the target app supports those keys. Select **Turn on receiver**, switch to the destination application, and click the field where the code should be typed. Windows plays a short tone after accepting the keyboard input.

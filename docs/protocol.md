@@ -22,7 +22,29 @@ When `desktop_state` includes `quality`, the phone can send `desktop_quality` wi
 
 `desktop_input` carries the current generation and an `action`. Supported actions are `move` with normalized `x` and `y`, `relative` with `dx` and `dy`, `click` with `button` and an optional `clickId`, `down` and `up` for left drag, `scroll` with signed `steps`, `text` with committed `text`, and `key` with a named `key`. Mouse actions can include normalized coordinates for direct touch. `desktop_focus` answers a click ID with an editable flag. The desktop only accepts input for the selected display and releases held input when control ends.
 
+An optional `tools: true` in `desktop_state` enables additional viewer actions. `desktop_input` extends `click` with `double_left` and `middle`, and extends `key` with Home, End, Page Up and Down, F2, F5, and a fixed set of Windows shortcuts. The phone enables those actions only when the host advertises support.
+
+### Input-only trackpad
+
+The host advertises optional `trackpad: true` in `ready` and `paired`. For Quick trackpad the phone sends `desktop_start` with `mode: "trackpad"` and the usual fresh `controlId`. This uses the existing desktop-control ownership, monitor selection and input messages. The host responds with `desktop_started` and `mode: "trackpad"` without a stream ticket. In `desktop_state`, `trackpadOnly` is true and `quality` is null. The host starts no screen capture and accepts no media attachments for this mode. A client that omits `mode` starts the regular viewer.
+
+### Playback audio
+
+A Windows host that supports playback audio adds optional `audio: true` to `desktop_started`. Audio starts off. The controlling phone can send `desktop_audio_start` on the paired control socket with the active `controlId` and a numeric `request`. Windows responds with `desktop_audio_ticket` and echoes both fields. The ticket is one-use, expires after 10 seconds, and belongs to that active desktop. A fresh request ends any previous audio stream for the same viewer.
+
+On `/desktop-audio` at the same pinned TLS endpoint, Android sends `desktop_audio_attach` with the ticket. The first host message is `desktop_audio_format` with `encoding: "pcm16le"`, `channels: 2`, and the Windows playback device's `rate` in Hz. Binary frames start with a four-byte unsigned sequence in network byte order, followed by interleaved stereo PCM16 little-endian audio. Each packet carries up to roughly 20 ms of samples and never exceeds 15,360 PCM bytes. Android sends `desktop_audio_ack` with the sequence once it queues a frame. Windows drops live samples if eight frames are outstanding and ends the audio stream after a one-second acknowledgment timeout.
+
+The phone closes this socket when it mutes the viewer. Ending the desktop, disconnecting, revoking the phone, or stopping hosting ends audio as well. Audio-stream failures leave the paired connection and desktop viewer available. Windows captures its default playback output using [WASAPI loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording). The phone plays the PCM with [Android AudioTrack](https://developer.android.com/reference/android/media/AudioTrack).
+
 Keep additive v1 fields optional. A breaking change needs a new protocol version and an explicit compatibility message. Use the shared fixtures to check Dart and Rust behavior.
+
+## Game controller
+
+The host advertises optional `gamepad: true` on `ready` and `paired`. The phone sends `gamepad_start` with a fresh UUID `id` and a `mode` of `keyboard` or `xbox`. Hosts that support co-op advertise optional `gamepadCoop: true`. Each paired phone can claim one controller. Windows admits two Xbox controllers or one Keyboard controller. It replies with `gamepad_started`, including an optional one-based XInput slot in `player`, or `gamepad_ended` with a reason code. The connection uses the paired control socket. No additional firewall port is needed.
+
+A `gamepad_state` has the same `id` and a complete `state` object. It contains the Xbox button bitmask `buttons`, signed 16-bit axes `lx`, `ly`, `rx`, `ry` with positive Y pointing up, and unsigned 8-bit triggers `lt` and `rt`. The permitted mask is `0xF3FF`. Android sends a snapshot about every 33 ms and sends button edges immediately. Unrecognized or invalid reports cannot become Windows input.
+
+Sending `gamepad_end`, leaving the phone screen, losing the paired connection, or going 800 ms without input releases held keys or removes the virtual controller. Keyboard output uses an explicit, fixed mapping. Xbox mode sends native gamepad reports through an existing [ViGEmBus installation](https://github.com/nefarius/ViGEmBus#readme).
 
 ## Barcode receiver
 

@@ -1,6 +1,6 @@
 use crate::{
-    barcode::Receiver, clipboard, desktop::Remote, files::Transfers, protocol, quick::QuickActions,
-    session, storage::Storage,
+    barcode::Receiver, clipboard, desktop::Remote, files::Transfers, gamepad::Slots, protocol,
+    quick::QuickActions, session, storage::Storage,
 };
 use anyhow::{Context, Result};
 use mdns_sd::{IfKind, ServiceDaemon, ServiceInfo};
@@ -36,6 +36,7 @@ pub struct Host {
     pub pending: Option<Approval>,
     pub clients: HashMap<Uuid, ClientSession>,
     pub desktop: Option<Arc<Remote>>,
+    pub pad_slots: Arc<Slots>,
     pub files: Transfers,
     pub quick: QuickActions,
     barcode_receiver: Option<Receiver>,
@@ -57,6 +58,7 @@ impl Host {
             pending: None,
             clients: HashMap::new(),
             desktop: None,
+            pad_slots: Arc::new(Slots::default()),
             files,
             quick,
             barcode_receiver: None,

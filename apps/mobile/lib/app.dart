@@ -13,6 +13,7 @@ import 'features/connection/presentation/connection_page.dart';
 import 'features/discovery/domain/discovery.dart';
 import 'features/discovery/presentation/nearby_page.dart';
 import 'features/files/presentation/files_page.dart';
+import 'features/gamepad/presentation/gamepad_page.dart';
 import 'features/quick/presentation/quick_page.dart';
 import 'features/presentation_remote/presentation/presentation_page.dart';
 import 'features/remote_desktop/presentation/desktop_page.dart';
@@ -102,6 +103,11 @@ class _MobileAppState extends ConsumerState<MobileApp> {
         path: '/files',
         redirect: (context, state) => state.extra is NearbyPc ? null : '/',
         builder: (context, state) => FilesPage(pc: state.extra as NearbyPc),
+      ),
+      GoRoute(
+        path: '/gamepad',
+        redirect: (context, state) => state.extra is NearbyPc ? null : '/',
+        builder: (context, state) => GamepadPage(pc: state.extra as NearbyPc),
       ),
       GoRoute(
         path: '/desktop',

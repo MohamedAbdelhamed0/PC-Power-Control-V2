@@ -2,7 +2,9 @@ pub(crate) mod audio;
 mod capture;
 mod input;
 
-pub use input::{press_media, press_presentation, type_barcode};
+pub use input::{
+    interactive as input_desktop_active, press_media, press_presentation, type_barcode,
+};
 
 use anyhow::{Result, ensure};
 use rand::random;

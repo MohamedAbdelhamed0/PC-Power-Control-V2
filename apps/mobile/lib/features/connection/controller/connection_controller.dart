@@ -11,6 +11,7 @@ import '../../discovery/controller/discovery_controller.dart';
 import '../../discovery/domain/discovery.dart';
 import '../../files/controller/files_controller.dart';
 import '../../files/domain/transfer.dart';
+import '../../gamepad/domain/gamepad.dart';
 import '../../quick/domain/quick.dart';
 import '../../remote_desktop/domain/desktop.dart';
 import '../data/lan_connection.dart';
@@ -243,6 +244,17 @@ class ConnectionController extends Notifier<ConnectionUpdate> {
       return ScanDelivery.unsupported;
     }
     return (session as BarcodeSession).sendBarcode(id, text);
+  }
+
+  GamepadTransport? openGamepad(String pcId) {
+    final session = _session;
+    if (_pc?.id != pcId ||
+        state.phase != ConnectionPhase.connected ||
+        !state.gamepadAvailable ||
+        session is! GamepadSource) {
+      return null;
+    }
+    return (session as GamepadSource).openGamepad();
   }
 
   RemoteDesktopTransport? openDesktop() {

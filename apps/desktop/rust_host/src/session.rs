@@ -2,6 +2,7 @@ use crate::{
     barcode::{self, RecentScans},
     clipboard,
     desktop::{MAX_JPEG, Remote, audio::PlaybackCapture},
+    gamepad::{self, Gamepad},
     host::{Approval, ClientSession, Shared},
     protocol::{self, MAX_MESSAGE, Transcript, identifier, kind, message, string},
     quick,
@@ -168,7 +169,7 @@ async fn session(
         }
         send(
             socket,
-            json!({"v": protocol::VERSION, "type": "ready", "desktop": true, "files": true, "barcode": true, "quick": true, "clipboard": true, "presentation": true}),
+            json!({"v": protocol::VERSION, "type": "ready", "desktop": true, "files": true, "barcode": true, "quick": true, "clipboard": true, "presentation": true, "gamepad": true, "gamepadCoop": true}),
         )
         .await?;
     } else {
@@ -192,6 +193,8 @@ async fn session(
     }
 
     let mut control: Option<Control> = None;
+    let mut gamepad: Option<Gamepad> = None;
+    let pad_slots = state.lock().await.pad_slots.clone();
     let mut scans = RecentScans::default();
     let mut quick_requests = JoinSet::new();
     let mut idle = Instant::now() + IDLE;
@@ -235,6 +238,65 @@ async fn session(
         };
         idle = Instant::now() + IDLE;
         let action = kind(&incoming)?;
+        if action.starts_with("gamepad_") {
+            let Ok(id) = identifier(&incoming, "id") else {
+                continue;
+            };
+            let response = match action {
+                "gamepad_start" => {
+                    let mode = serde_json::from_value(incoming["mode"].clone());
+                    let result = match mode {
+                        Ok(mode) if gamepad.is_none() => {
+                            Gamepad::start(id, client_id, mode, pad_slots.clone()).await
+                        }
+                        Ok(_) => Err("gamepad_busy"),
+                        Err(_) => Err("invalid_message"),
+                    };
+                    Some(match result {
+                        Ok(controller) => {
+                            let player = controller.player;
+                            gamepad = Some(controller);
+                            ("gamepad_started", None, player)
+                        }
+                        Err(code) => ("gamepad_ended", Some(code), None),
+                    })
+                }
+                "gamepad_state" => {
+                    if let Some(pad) = gamepad.as_ref().filter(|pad| pad.id == id) {
+                        let input =
+                            serde_json::from_value::<gamepad::State>(incoming["state"].clone())
+                                .ok()
+                                .and_then(gamepad::State::validate);
+                        let result = input
+                            .ok_or("invalid_message")
+                            .and_then(|input| pad.update(input));
+                        if let Err(code) = result {
+                            gamepad.take();
+                            Some(("gamepad_ended", Some(code), None))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                }
+                "gamepad_end" => {
+                    if gamepad.as_ref().is_some_and(|pad| pad.id == id) {
+                        gamepad.take();
+                    }
+                    None
+                }
+                _ => None,
+            };
+            if let Some((kind, code, player)) = response {
+                send(
+                    socket,
+                    json!({"v": protocol::VERSION, "type": kind, "id": id, "code": code, "player": player}),
+                )
+                .await?;
+            }
+            continue;
+        }
         if action == "clipboard_push" {
             let id = identifier(&incoming, "id")?;
             let status = clipboard::copy_from_phone(state, request_id, &incoming).await;
@@ -424,7 +486,7 @@ async fn pair(
     }
     send(
         socket,
-        json!({"v": protocol::VERSION, "type": "paired", "token": token, "desktop": true, "files": true, "barcode": true, "quick": true, "clipboard": true, "presentation": true}),
+        json!({"v": protocol::VERSION, "type": "paired", "token": token, "desktop": true, "files": true, "barcode": true, "quick": true, "clipboard": true, "presentation": true, "gamepad": true, "gamepadCoop": true}),
     )
     .await
 }

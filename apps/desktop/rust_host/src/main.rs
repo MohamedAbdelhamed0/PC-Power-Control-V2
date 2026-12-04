@@ -4,6 +4,7 @@ mod barcode;
 mod clipboard;
 mod desktop;
 mod files;
+mod gamepad;
 mod host;
 mod protocol;
 mod quick;

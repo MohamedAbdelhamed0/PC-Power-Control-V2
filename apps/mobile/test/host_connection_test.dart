@@ -16,6 +16,7 @@ import 'package:pc_power_mobile/features/discovery/domain/discovery.dart';
 import 'package:pc_power_mobile/features/files/data/file_worker.dart';
 import 'package:pc_power_mobile/features/files/domain/transfer.dart';
 import 'package:pc_power_mobile/features/quick/domain/quick.dart';
+import 'package:pc_power_mobile/features/gamepad/domain/gamepad.dart';
 import 'package:pc_power_mobile/features/remote_desktop/domain/desktop.dart';
 
 class _NetworkTestBinding extends AutomatedTestWidgetsFlutterBinding {
@@ -73,6 +74,11 @@ void main() {
       await host.send('approve', {'requestId': pairing['id']});
       final connected = await initial.next(ConnectionPhase.connected);
       expect(connected.desktopAvailable, isTrue);
+      expect(connected.gamepadAvailable, isTrue);
+      expect(connected.gamepadCoopAvailable, isTrue);
+      await _verifyGamepad(initial.session);
+      await _verifyXbox(initial.session);
+      await _verifyCoop(initial.session, host, pc);
       expect(connected.presentationAvailable, isTrue);
       expect(trust.records[pc.id]?.token.length, 64);
       await _verifyClipboard(
@@ -217,6 +223,177 @@ void main() {
         ? 'Run tool/check.ps1 to include the local Rust host'
         : false,
   );
+}
+
+Future<void> _verifyGamepad(PcSession connection) async {
+  if (Platform.environment['PC_POWER_VERIFY_GAMEPAD'] != '1') return;
+  final gamepad = (connection as GamepadSource).openGamepad()!;
+  addTearDown(gamepad.close);
+  final target = await _InputTarget.open(gamepad: true);
+  await gamepad.start(GamepadMode.keyboard);
+  gamepad.update(const GamepadReport().button(GamepadButton.a, true));
+  expect((await target.event('gamepad_down'))['key'], 'Space');
+  // Intentionally stop sending reports. Windows must release a held key.
+  expect((await target.event('gamepad_up'))['key'], 'Space');
+  gamepad.close();
+
+  final next = (connection as GamepadSource).openGamepad()!;
+  addTearDown(next.close);
+  await next.start(GamepadMode.keyboard);
+  next.update(const GamepadReport().button(GamepadButton.b, true));
+  expect((await target.event('gamepad_down'))['key'], 'F');
+  next.close();
+  expect((await target.event('gamepad_up'))['key'], 'F');
+}
+
+Future<void> _verifyXbox(PcSession connection) async {
+  if (Platform.environment['PC_POWER_VERIFY_GAMEPAD_XBOX'] != '1') return;
+  Future<List<Map<String, dynamic>>> inputStates() async {
+    final probe = await Process.run('powershell.exe', [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      'test/support/xbox_state.ps1',
+    ]);
+    expect(probe.exitCode, 0, reason: '${probe.stderr}');
+    return (jsonDecode(probe.stdout as String) as List)
+        .cast<Map<String, dynamic>>();
+  }
+
+  final existing = (await inputStates()).map((state) => state['index']).toSet();
+  expect(existing.length, lessThan(4), reason: 'No free XInput slot');
+  final gamepad = (connection as GamepadSource).openGamepad()!;
+  addTearDown(gamepad.close);
+  await gamepad.start(GamepadMode.xbox);
+  final report = const GamepadReport()
+      .button(GamepadButton.a, true)
+      .button(GamepadButton.rt, true)
+      .stick(right: false, x: 1, y: 0);
+  gamepad.update(report);
+  final keepalive = Timer.periodic(
+    const Duration(milliseconds: 100),
+    (_) => gamepad.update(report),
+  );
+  int? slot;
+  try {
+    final connected = (await inputStates())
+        .where((device) => !existing.contains(device['index']))
+        .single;
+    slot = connected['index'] as int;
+    expect(connected['buttons'], 0x1000);
+    expect(connected['lx'], 32767);
+    expect(connected['rt'], 255);
+  } finally {
+    keepalive.cancel();
+    gamepad.close();
+  }
+  final released = await inputStates();
+  expect(released.any((state) => state['index'] == slot), isFalse);
+}
+
+Future<void> _verifyCoop(
+  PcSession firstSession,
+  _Host host,
+  NearbyPc pc,
+) async {
+  if (Platform.environment['PC_POWER_VERIFY_COOP'] != '1') return;
+  final secondTrust = _MemoryTrust();
+  final second = _Client(
+    LanConnection(trust: secondTrust, phoneName: () async => 'Second Android'),
+    pc,
+  );
+  addTearDown(second.close);
+  final code = await second.next(ConnectionPhase.compareCode);
+  final status = await host.status(
+    (event) => (event['pending'] as Map?)?['code'] == code.code,
+  );
+  final pair = status['pending'] as Map;
+  second.session.confirmCode();
+  await second.next(ConnectionPhase.awaitingApproval);
+  await host.send('approve', {'requestId': pair['id']});
+  expect(
+    (await second.next(ConnectionPhase.connected)).gamepadCoopAvailable,
+    isTrue,
+  );
+
+  Future<Map<int, Map<String, dynamic>>> slots() async {
+    final result = await Process.run('powershell.exe', [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      'test/support/xbox_state.ps1',
+    ]);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    return {
+      for (final item
+          in (jsonDecode(result.stdout as String) as List)
+              .cast<Map<String, dynamic>>())
+        (item['index'] as int) + 1: item,
+    };
+  }
+
+  final origin = await slots();
+  expect(
+    origin.length,
+    lessThanOrEqualTo(2),
+    reason: 'Two free Xbox slots are required.',
+  );
+  final one = (firstSession as GamepadSource).openGamepad()!;
+  final two = (second.session as GamepadSource).openGamepad()!;
+  addTearDown(one.close);
+  addTearDown(two.close);
+  final onePlayer = await one.start(GamepadMode.xbox);
+  expect(onePlayer, isNotNull);
+  final oneReport = const GamepadReport().button(GamepadButton.a, true);
+  one.update(oneReport);
+  final oneTimer = Timer.periodic(
+    const Duration(milliseconds: 100),
+    (_) => one.update(oneReport),
+  );
+  Timer? twoTimer;
+  int? twoPlayer;
+  var twoReport = const GamepadReport().button(GamepadButton.b, true);
+  try {
+    twoPlayer = await two.start(GamepadMode.xbox);
+    expect(twoPlayer, isNotNull);
+    expect(twoPlayer, isNot(onePlayer));
+    two.update(twoReport);
+    twoTimer = Timer.periodic(
+      const Duration(milliseconds: 100),
+      (_) => two.update(twoReport),
+    );
+    final together = await slots();
+    expect(together[onePlayer]?['buttons'], 0x1000);
+    expect(together[twoPlayer]?['buttons'], 0x2000);
+    oneTimer.cancel();
+    one.close();
+    twoReport = const GamepadReport().button(GamepadButton.x, true);
+    two.update(twoReport);
+    var remaining = await slots();
+    final deadline = Stopwatch()..start();
+    while ((remaining.containsKey(onePlayer) ||
+            remaining[twoPlayer]?['buttons'] != 0x4000) &&
+        deadline.elapsed < const Duration(seconds: 3)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      remaining = await slots();
+    }
+    expect(remaining[onePlayer], isNull);
+    expect(
+      remaining[twoPlayer]?['buttons'],
+      0x4000,
+      reason: 'XInput slots after Player $onePlayer left: $remaining',
+    );
+  } finally {
+    oneTimer.cancel();
+    twoTimer?.cancel();
+    one.close();
+    two.close();
+  }
+  expect((await slots())[twoPlayer], isNull);
+  await second.close();
+  await host.send('revoke', {'clientId': secondTrust.records[pc.id]!.clientId});
 }
 
 Future<void> _verifyClipboard(
@@ -873,7 +1050,10 @@ class _InputTarget {
   final DesktopPoint panel;
   final DesktopPoint edit;
 
-  static Future<_InputTarget> open({bool presentation = false}) async {
+  static Future<_InputTarget> open({
+    bool presentation = false,
+    bool gamepad = false,
+  }) async {
     final process = await Process.start('powershell.exe', [
       '-NoProfile',
       '-WindowStyle',
@@ -883,6 +1063,7 @@ class _InputTarget {
       '-File',
       'test/support/remote_input_target.ps1',
       if (presentation) '-PresentationKeys',
+      if (gamepad) '-GamepadKeys',
     ]);
     final events = StreamIterator(
       process.stdout.transform(utf8.decoder).transform(const LineSplitter()),
@@ -898,6 +1079,13 @@ class _InputTarget {
     }
     final ready = jsonDecode(events.current) as Map;
     expect(ready['type'], 'ready');
+    if (gamepad) {
+      expect(
+        ready['foreground'],
+        isTrue,
+        reason: 'The disposable game test window must have focus',
+      );
+    }
     DesktopPoint point(String key) {
       final value = ready[key] as Map;
       return (

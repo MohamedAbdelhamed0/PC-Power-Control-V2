@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pc_power_mobile/features/barcode/domain/scan.dart';
 import 'package:pc_power_mobile/features/clipboard/domain/clipboard_transfer.dart';
 import 'package:pc_power_mobile/features/connection/data/protocol.dart';
+import 'package:pc_power_mobile/features/gamepad/domain/gamepad.dart';
 import 'package:pc_power_mobile/features/presentation_remote/controller/presentation_controller.dart';
 import 'package:pc_power_mobile/features/quick/domain/quick.dart';
 
@@ -14,6 +15,24 @@ void main() {
             File('../../docs/fixtures/protocol-v1.json').readAsStringSync(),
           )
           as Map<String, dynamic>;
+
+  test('shared gamepad report matches Rust and releases to neutral', () {
+    final packet = fixture['gamepadState'] as Map<String, dynamic>;
+    final report = const GamepadReport()
+        .button(GamepadButton.a, true)
+        .button(GamepadButton.dUp, true)
+        .button(GamepadButton.rt, true)
+        .stick(right: false, x: -1, y: 1);
+    expect(
+      encodeMessage('gamepad_state', {
+        'id': packet['id'],
+        'state': report.toMap(),
+      }),
+      packet,
+    );
+    expect(report.button(GamepadButton.a, false).toMap()['buttons'], 1);
+    expect(report.button(GamepadButton.rt, false).toMap()['rt'], 0);
+  });
 
   test('shared pairing transcript matches Rust', () {
     final transcript = PairingTranscript(

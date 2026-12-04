@@ -18,6 +18,12 @@
     "type": "pong",
     "id": 4
   },
+  "gamepadState": {
+    "v": 1,
+    "type": "gamepad_state",
+    "id": "74dac12e-8535-486b-985a-4c12c583fe01",
+    "state": {"buttons": 4097, "lx": -32767, "ly": 32767, "rx": 0, "ry": 0, "lt": 0, "rt": 255}
+  },
   "barcodeScan": {
     "v": 1,
     "type": "barcode_scan",

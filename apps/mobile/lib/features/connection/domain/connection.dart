@@ -17,6 +17,8 @@ class ConnectionUpdate {
     this.roundTrip,
     this.testing = false,
     this.desktopAvailable = false,
+    this.gamepadAvailable = false,
+    this.gamepadCoopAvailable = false,
     this.filesAvailable = false,
     this.barcodeAvailable = false,
     this.quickAvailable = false,
@@ -30,6 +32,8 @@ class ConnectionUpdate {
   final Duration? roundTrip;
   final bool testing;
   final bool desktopAvailable;
+  final bool gamepadAvailable;
+  final bool gamepadCoopAvailable;
   final bool filesAvailable;
   final bool barcodeAvailable;
   final bool quickAvailable;

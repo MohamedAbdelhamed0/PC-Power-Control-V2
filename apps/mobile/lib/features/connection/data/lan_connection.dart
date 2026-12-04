@@ -10,6 +10,8 @@ import '../../barcode/domain/scan.dart';
 import '../../clipboard/domain/clipboard_transfer.dart';
 import '../../discovery/domain/discovery.dart';
 import '../../files/domain/transfer.dart';
+import '../../gamepad/data/gamepad_channel.dart';
+import '../../gamepad/domain/gamepad.dart';
 import '../../quick/domain/quick.dart';
 import '../../remote_desktop/data/desktop_channel.dart';
 import '../../remote_desktop/domain/desktop.dart';
@@ -34,6 +36,7 @@ class _LanSession
     implements
         PcSession,
         RemoteDesktopSource,
+        GamepadSource,
         FilesConnection,
         BarcodeSession,
         QuickSession,
@@ -56,6 +59,8 @@ class _LanSession
   Duration? _roundTrip;
   int _nextPing = 0;
   bool _desktopAvailable = false;
+  bool _gamepadAvailable = false;
+  bool _gamepadCoopAvailable = false;
   bool _barcodeAvailable = false;
   bool _quickAvailable = false;
   bool _clipboardAvailable = false;
@@ -66,6 +71,7 @@ class _LanSession
   final _barcodeReplies = <String, Completer<ScanDelivery>>{};
   Uri? _endpoint;
   DesktopChannel? _desktop;
+  GamepadChannel? _gamepad;
   final _fileTickets = <String, Completer<String>>{};
   @override
   bool filesAvailable = false;
@@ -100,6 +106,8 @@ class _LanSession
           : await _expect('ready');
       if (_closed) return;
       _desktopAvailable = ready['desktop'] == true;
+      _gamepadAvailable = ready['gamepad'] == true;
+      _gamepadCoopAvailable = ready['gamepadCoop'] == true;
       filesAvailable = ready['files'] == true;
       _barcodeAvailable = ready['barcode'] == true;
       _quickAvailable = ready['quick'] == true;
@@ -144,6 +152,10 @@ class _LanSession
             if (ticket is String) {
               _fileTickets.remove(message['id'])?.complete(ticket);
             }
+            continue;
+          }
+          if ((message['type'] as String).startsWith('gamepad_')) {
+            _gamepad?.receive(message);
             continue;
           }
           if ((message['type'] as String).startsWith('desktop_')) {
@@ -459,6 +471,18 @@ class _LanSession
   }
 
   @override
+  GamepadTransport? openGamepad() {
+    if (_closed || !_connected || !_gamepadAvailable || _gamepad != null) {
+      return null;
+    }
+    return _gamepad = GamepadChannel(
+      id: const Uuid().v4(),
+      send: _send,
+      onClosed: () => _gamepad = null,
+    );
+  }
+
+  @override
   RemoteDesktopTransport? openDesktop() {
     final endpoint = _endpoint;
     final client = _client;
@@ -527,6 +551,8 @@ class _LanSession
       roundTrip: _roundTrip,
       testing: _pings.values.any((ping) => ping.$2 != null),
       desktopAvailable: _desktopAvailable,
+      gamepadAvailable: _gamepadAvailable,
+      gamepadCoopAvailable: _gamepadCoopAvailable,
       filesAvailable: filesAvailable,
       barcodeAvailable: _barcodeAvailable,
       quickAvailable: _quickAvailable,
@@ -550,6 +576,7 @@ class _LanSession
     if (_closed) return;
     _closed = true;
     _desktop?.connectionEnded('connection_closed');
+    _gamepad?.connectionEnded('connection_closed');
     _heartbeat?.cancel();
     for (final reply in _barcodeReplies.values) {
       reply.complete(ScanDelivery.unconfirmed);

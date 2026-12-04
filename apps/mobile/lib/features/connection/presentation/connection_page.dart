@@ -178,6 +178,13 @@ class ConnectionPage extends ConsumerWidget {
               detail: 'Slides and elapsed time',
               onTap: () => context.push<void>('/presentation', extra: pc),
             ),
+          if (state.gamepadAvailable)
+            FeatureTile(
+              icon: Icons.sports_esports_outlined,
+              title: 'Game controller',
+              detail: 'Play Windows games from this phone',
+              onTap: () => context.push<void>('/gamepad', extra: pc),
+            ),
           if (state.clipboardAvailable)
             FeatureTile(
               icon: Icons.content_paste_outlined,

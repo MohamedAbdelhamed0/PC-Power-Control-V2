@@ -1,4 +1,4 @@
-param([switch]$PresentationKeys)
+param([switch]$PresentationKeys, [switch]$GamepadKeys)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Windows.Forms
@@ -51,6 +51,11 @@ if ($PresentationKeys) {
         }
     })
 }
+if ($GamepadKeys) {
+    Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class GamepadWindow { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }'
+    $edit.add_KeyDown({ Send-Event @{ type = 'gamepad_down'; key = [string]$_.KeyCode } })
+    $edit.add_KeyUp({ Send-Event @{ type = 'gamepad_up'; key = [string]$_.KeyCode } })
+}
 $edit.add_TextChanged({ Send-Event @{ type = 'text'; value = $edit.Text } })
 $panel.add_MouseMove({ Send-Event @{ type = 'move'; x = $_.X; y = $_.Y } })
 $panel.add_MouseDown({ Send-Event @{ type = 'down'; button = [string]$_.Button } })
@@ -60,6 +65,7 @@ $form.add_Shown({
     $null = $edit.Focus()
     Send-Event @{
         type = 'ready'
+        foreground = (!$GamepadKeys -or [GamepadWindow]::GetForegroundWindow() -eq $form.Handle)
         panel = Get-RemotePoint $panel 130 60
         edit = Get-RemotePoint $edit 300 9
     }

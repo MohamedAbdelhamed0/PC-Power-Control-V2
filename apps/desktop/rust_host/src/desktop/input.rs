@@ -35,6 +35,8 @@ use windows::{
 pub enum Button {
     Left,
     Right,
+    Middle,
+    DoubleLeft,
 }
 
 #[derive(Debug, Deserialize)]
@@ -215,10 +217,14 @@ impl InputState {
                 ensure!(!self.left_held, "input_busy");
                 self.keep_cursor_on_display(display, virtual_rect, &mut events)?;
                 let (down, up) = match button {
-                    Button::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+                    Button::Left | Button::DoubleLeft => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
                     Button::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+                    Button::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
                 };
                 events.extend([mouse(down, 0, 0, 0), mouse(up, 0, 0, 0)]);
+                if matches!(button, Button::DoubleLeft) {
+                    events.extend([mouse(down, 0, 0, 0), mouse(up, 0, 0, 0)]);
+                }
                 if matches!(button, Button::Left) {
                     click_id = id;
                 }
@@ -249,22 +255,42 @@ impl InputState {
             }
             Action::Key { key } => {
                 ensure!(foreground_on(display), "focus_display");
-                let (vk, flags) = match key.as_str() {
-                    "escape" => (VK_ESCAPE, KEYBD_EVENT_FLAGS(0)),
-                    "tab" => (VK_TAB, KEYBD_EVENT_FLAGS(0)),
-                    "enter" => (VK_RETURN, KEYBD_EVENT_FLAGS(0)),
-                    "backspace" => (VK_BACK, KEYBD_EVENT_FLAGS(0)),
-                    "delete" => (VK_DELETE, KEYEVENTF_EXTENDEDKEY),
-                    "left" => (VK_LEFT, KEYEVENTF_EXTENDEDKEY),
-                    "right" => (VK_RIGHT, KEYEVENTF_EXTENDEDKEY),
-                    "up" => (VK_UP, KEYEVENTF_EXTENDEDKEY),
-                    "down" => (VK_DOWN, KEYEVENTF_EXTENDEDKEY),
-                    _ => anyhow::bail!("invalid_message"),
+                let chord: &[VIRTUAL_KEY] = match key.as_str() {
+                    "copy" => &[VK_CONTROL, VK_C],
+                    "paste" => &[VK_CONTROL, VK_V],
+                    "undo" => &[VK_CONTROL, VK_Z],
+                    "selectAll" => &[VK_CONTROL, VK_A],
+                    "switchApp" => &[VK_MENU, VK_TAB],
+                    "showDesktop" => &[VK_LWIN, VK_D],
+                    "taskManager" => &[VK_CONTROL, VK_SHIFT, VK_ESCAPE],
+                    _ => &[],
                 };
-                events.extend([
-                    keyboard(vk, 0, flags),
-                    keyboard(vk, 0, flags | KEYEVENTF_KEYUP),
-                ]);
+                if !chord.is_empty() {
+                    append_chord(&mut events, chord);
+                } else {
+                    let (vk, flags) = match key.as_str() {
+                        "home" => (VK_HOME, KEYEVENTF_EXTENDEDKEY),
+                        "end" => (VK_END, KEYEVENTF_EXTENDEDKEY),
+                        "pageUp" => (VK_PRIOR, KEYEVENTF_EXTENDEDKEY),
+                        "pageDown" => (VK_NEXT, KEYEVENTF_EXTENDEDKEY),
+                        "f2" => (VK_F2, KEYBD_EVENT_FLAGS(0)),
+                        "f5" => (VK_F5, KEYBD_EVENT_FLAGS(0)),
+                        "escape" => (VK_ESCAPE, KEYBD_EVENT_FLAGS(0)),
+                        "tab" => (VK_TAB, KEYBD_EVENT_FLAGS(0)),
+                        "enter" => (VK_RETURN, KEYBD_EVENT_FLAGS(0)),
+                        "backspace" => (VK_BACK, KEYBD_EVENT_FLAGS(0)),
+                        "delete" => (VK_DELETE, KEYEVENTF_EXTENDEDKEY),
+                        "left" => (VK_LEFT, KEYEVENTF_EXTENDEDKEY),
+                        "right" => (VK_RIGHT, KEYEVENTF_EXTENDEDKEY),
+                        "up" => (VK_UP, KEYEVENTF_EXTENDEDKEY),
+                        "down" => (VK_DOWN, KEYEVENTF_EXTENDEDKEY),
+                        _ => anyhow::bail!("invalid_message"),
+                    };
+                    events.extend([
+                        keyboard(vk, 0, flags),
+                        keyboard(vk, 0, flags | KEYEVENTF_KEYUP),
+                    ]);
+                }
             }
         }
         if !events.is_empty() {
@@ -420,6 +446,23 @@ fn append_text(events: &mut Vec<INPUT>, text: &str) {
     }
 }
 
+fn append_chord(events: &mut Vec<INPUT>, chord: &[VIRTUAL_KEY]) {
+    let flags = |key| {
+        if key == VK_LWIN {
+            KEYEVENTF_EXTENDEDKEY
+        } else {
+            KEYBD_EVENT_FLAGS(0)
+        }
+    };
+    events.extend(chord.iter().map(|&key| keyboard(key, 0, flags(key))));
+    events.extend(
+        chord
+            .iter()
+            .rev()
+            .map(|&key| keyboard(key, 0, flags(key) | KEYEVENTF_KEYUP)),
+    );
+}
+
 fn release_partial(events: &[INPUT]) {
     let Some(last) = events.last() else { return };
     unsafe {
@@ -431,10 +474,30 @@ fn release_partial(events: &[INPUT]) {
             if flags == MOUSEEVENTF_RIGHTDOWN {
                 send(&[mouse(MOUSEEVENTF_RIGHTUP, 0, 0, 0)]);
             }
+            if flags == MOUSEEVENTF_MIDDLEDOWN {
+                send(&[mouse(MOUSEEVENTF_MIDDLEUP, 0, 0, 0)]);
+            }
         } else if last.r#type == INPUT_KEYBOARD {
-            let key = last.Anonymous.ki;
-            if !key.dwFlags.contains(KEYEVENTF_KEYUP) {
-                send(&[keyboard(key.wVk, key.wScan, key.dwFlags | KEYEVENTF_KEYUP)]);
+            let mut held = Vec::new();
+            for event in events.iter().filter(|item| item.r#type == INPUT_KEYBOARD) {
+                let key = event.Anonymous.ki;
+                if key.dwFlags.contains(KEYEVENTF_KEYUP) {
+                    if let Some(index) = held.iter().rposition(|item: &KEYBDINPUT| {
+                        item.wVk == key.wVk && item.wScan == key.wScan
+                    }) {
+                        held.remove(index);
+                    }
+                } else {
+                    held.push(key);
+                }
+            }
+            let releases: Vec<_> = held
+                .into_iter()
+                .rev()
+                .map(|key| keyboard(key.wVk, key.wScan, key.dwFlags | KEYEVENTF_KEYUP))
+                .collect();
+            if !releases.is_empty() {
+                send(&releases);
             }
         }
     }

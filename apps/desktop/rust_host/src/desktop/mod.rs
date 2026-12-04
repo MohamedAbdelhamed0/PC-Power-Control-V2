@@ -457,7 +457,7 @@ fn desktop_state(
     quality: Quality,
 ) -> Value {
     json!({
-        "v": protocol::VERSION, "type": "desktop_state",
+        "v": protocol::VERSION, "type": "desktop_state", "tools": true,
         "displays": monitors.iter().map(Display::descriptor).collect::<Vec<_>>(),
         "selected": selected.map(|display| &display.id),
         "generation": generation,

@@ -27,12 +27,14 @@ class DesktopSelection extends DesktopEvent {
     this.generation,
     this.issue, {
     this.quality,
+    this.extraTools = false,
   });
   final List<DesktopDisplay> displays;
   final String? selected;
   final int generation;
   final String? issue;
   final StreamQuality? quality;
+  final bool extraTools;
 }
 
 class DesktopFrame extends DesktopEvent {
@@ -65,9 +67,32 @@ enum MouseMode { direct, trackpad }
 
 enum MouseTool { pointer, drag, scroll }
 
-enum RemoteKey { escape, tab, enter, backspace, delete, left, right, up, down }
+enum RemoteKey {
+  escape,
+  tab,
+  enter,
+  backspace,
+  delete,
+  left,
+  right,
+  up,
+  down,
+  home,
+  end,
+  pageUp,
+  pageDown,
+  f2,
+  f5,
+  copy,
+  paste,
+  undo,
+  selectAll,
+  switchApp,
+  showDesktop,
+  taskManager,
+}
 
-enum MouseButton { left, right }
+enum MouseButton { left, right, middle, doubleLeft }
 
 typedef DesktopPoint = ({double x, double y});
 

@@ -18,6 +18,7 @@ class DesktopView {
     this.displays = const [],
     this.selected,
     this.quality,
+    this.extraTools = false,
     this.generation,
     this.notice,
     this.ended = false,
@@ -31,6 +32,7 @@ class DesktopView {
   final List<DesktopDisplay> displays;
   final String? selected;
   final StreamQuality? quality;
+  final bool extraTools;
   final int? generation;
   final String? notice;
   final bool ended;
@@ -55,6 +57,7 @@ class DesktopView {
     displays: displays,
     selected: selected,
     quality: quality,
+    extraTools: extraTools,
     generation: generation,
     notice: clearNotice ? null : (notice ?? this.notice),
     ended: ended,
@@ -245,6 +248,7 @@ class DesktopController extends Notifier<DesktopView> {
         :final generation,
         :final issue,
         :final quality,
+        :final extraTools,
       ):
         final changed = generation != state.generation;
         if (changed || issue != null) {
@@ -259,6 +263,7 @@ class DesktopController extends Notifier<DesktopView> {
           displays: displays,
           selected: selected,
           quality: quality,
+          extraTools: extraTools,
           generation: generation,
           hasFrame: !changed && issue == null && state.hasFrame,
           notice: issue,

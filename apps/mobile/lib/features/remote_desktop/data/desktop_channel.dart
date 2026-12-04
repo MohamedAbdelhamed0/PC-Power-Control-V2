@@ -81,6 +81,7 @@ class DesktopChannel implements RemoteDesktopTransport {
             message['selected'] as String?,
             generation,
             message['issue'] as String?,
+            extraTools: message['tools'] == true,
             quality: StreamQuality.values
                 .where((value) => value.name == message['quality'])
                 .firstOrNull,
@@ -205,7 +206,7 @@ class DesktopChannel implements RemoteDesktopTransport {
     DesktopPoint? position,
     int? clickId,
   }) => _input(generation, 'click', {
-    'button': button.name,
+    'button': button == MouseButton.doubleLeft ? 'double_left' : button.name,
     'clickId': ?clickId,
     ..._position(position),
   });

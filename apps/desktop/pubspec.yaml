@@ -1,7 +1,7 @@
 name: pc_power_desktop
 description: Windows host console for PC Power Control.
 publish_to: none
-version: 2.0.0+2
+version: 2.0.4+6
 environment:
   sdk: ^3.12.2
 resolution: workspace

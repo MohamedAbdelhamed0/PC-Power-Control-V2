@@ -102,6 +102,19 @@ class _DesktopPageState extends ConsumerState<DesktopPage>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!wide) _tools(state, ready, wide: false),
+        if (widget.args.transport case final DesktopAudioTransport audio)
+          ValueListenableBuilder<DesktopAudioState>(
+            valueListenable: audio.audioState,
+            builder: (context, value, _) => value == DesktopAudioState.failed
+                ? const Padding(
+                    padding: EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    child: MobileNotice(
+                      'PC audio stopped. Check the Windows sound output, then tap the speaker to retry.',
+                      error: true,
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
         if (state.notice != null && ready)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -218,6 +231,39 @@ class _DesktopPageState extends ConsumerState<DesktopPage>
                 tooltip: 'End control',
                 onPressed: () => Navigator.maybePop(context),
                 icon: const Icon(Icons.arrow_back_rounded),
+              ),
+            if (widget.args.transport case final DesktopAudioTransport audio)
+              ValueListenableBuilder<DesktopAudioState>(
+                valueListenable: audio.audioState,
+                builder: (context, value, _) {
+                  final playing = value == DesktopAudioState.playing;
+                  final starting = value == DesktopAudioState.connecting;
+                  return IconButton(
+                    tooltip: switch (value) {
+                      DesktopAudioState.unavailable => 'PC audio unavailable',
+                      DesktopAudioState.off => 'Turn on PC audio',
+                      DesktopAudioState.connecting => 'Cancel PC audio',
+                      DesktopAudioState.playing => 'Mute PC audio',
+                      DesktopAudioState.failed => 'Retry PC audio',
+                    },
+                    onPressed:
+                        !state.ended && value != DesktopAudioState.unavailable
+                        ? audio.toggleAudio
+                        : null,
+                    isSelected: playing,
+                    selectedIcon: const Icon(Icons.volume_up_rounded),
+                    icon: starting
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            value == DesktopAudioState.failed
+                                ? Icons.volume_off_outlined
+                                : Icons.volume_mute_outlined,
+                          ),
+                  );
+                },
               ),
             PopupMenuButton<String>(
               tooltip: 'Choose screen',

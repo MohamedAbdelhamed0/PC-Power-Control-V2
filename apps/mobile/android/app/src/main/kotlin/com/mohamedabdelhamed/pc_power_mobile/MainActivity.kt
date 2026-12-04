@@ -39,6 +39,7 @@ class MainActivity : FlutterActivity() {
             }
             BackgroundConnection.install(engine, context)
             TransferDocuments.install(engine, context.applicationContext)
+            RemoteAudioPlayback.install(engine)
             cache.put("pc-power", engine)
             engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
         }
@@ -79,6 +80,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onStop() {
+        RemoteAudioPlayback.stop()
         BackgroundConnection.visible = false
         BackgroundConnection.scanner?.setForeground(BackgroundConnection.active)
         super.onStop()

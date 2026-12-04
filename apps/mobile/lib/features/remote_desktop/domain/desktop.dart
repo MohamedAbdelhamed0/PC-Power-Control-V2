@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 class DesktopDisplay {
   const DesktopDisplay({
     required this.id,
@@ -116,6 +118,13 @@ abstract interface class RemoteDesktopTransport {
   void key(int generation, RemoteKey key);
   void acknowledge(int sequence);
   void close();
+}
+
+enum DesktopAudioState { unavailable, off, connecting, playing, failed }
+
+abstract interface class DesktopAudioTransport {
+  ValueListenable<DesktopAudioState> get audioState;
+  void toggleAudio();
 }
 
 abstract interface class RemoteDesktopSource {

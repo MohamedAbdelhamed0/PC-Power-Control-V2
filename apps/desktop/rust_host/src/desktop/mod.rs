@@ -1,3 +1,4 @@
+pub(crate) mod audio;
 mod capture;
 mod input;
 
@@ -64,6 +65,7 @@ pub struct Remote {
     pub owner: Uuid,
     pub phone_name: String,
     pub ticket: String,
+    pub audio: audio::AudioAccess,
     state: watch::Receiver<Value>,
     frames: watch::Receiver<Option<Arc<Frame>>>,
     notices: broadcast::Sender<Value>,
@@ -128,6 +130,7 @@ impl Remote {
             owner,
             phone_name,
             ticket: hex::encode(random::<[u8; 32]>()),
+            audio: audio::AudioAccess::new(),
             state: updates,
             frames,
             notices,

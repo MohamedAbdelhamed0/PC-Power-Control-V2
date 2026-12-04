@@ -3,21 +3,34 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 import '../../connection/data/protocol.dart';
 import '../domain/desktop.dart';
+import 'desktop_audio.dart';
 
-class DesktopChannel implements RemoteDesktopTransport {
+class DesktopChannel implements RemoteDesktopTransport, DesktopAudioTransport {
   DesktopChannel({
     required this.id,
     required this.send,
     required this.openMedia,
+    required this.openAudio,
     required this.onClosed,
   });
 
   final String id;
   final void Function(String, Map<String, Object?>) send;
   final Future<WebSocket> Function() openMedia;
+  final Future<WebSocket> Function() openAudio;
   final void Function(DesktopChannel) onClosed;
+
+  late final _audio = DesktopAudio(id: id, send: _send, open: openAudio);
+
+  @override
+  ValueListenable<DesktopAudioState> get audioState => _audio.state;
+
+  @override
+  void toggleAudio() => _audio.toggle();
 
   static const _maxJpeg = 1024 * 1024;
   final _events = StreamController<DesktopEvent>();
@@ -45,12 +58,15 @@ class DesktopChannel implements RemoteDesktopTransport {
     if (_closed || message['controlId'] != id) return;
     switch (message['type']) {
       case 'desktop_started':
+        if (message['audio'] == true) _audio.available();
         final ticket = message['ticket'];
         if (ticket is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(ticket)) {
           _finish('invalid_message');
         } else {
           unawaited(_attach(ticket));
         }
+      case 'desktop_audio_ticket':
+        _audio.receive(message);
       case 'desktop_state':
         final displayList = message['displays'];
         final generation = message['generation'];
@@ -260,6 +276,7 @@ class DesktopChannel implements RemoteDesktopTransport {
   void connectionEnded(String code) {
     if (_closed) return;
     _closed = true;
+    _audio.close();
     _opening?.cancel();
     final media = _media;
     final subscription = _subscription;

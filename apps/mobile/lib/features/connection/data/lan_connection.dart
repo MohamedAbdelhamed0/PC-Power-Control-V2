@@ -470,27 +470,30 @@ class _LanSession
         _desktop != null) {
       return null;
     }
+    Future<WebSocket> openStream(String path) {
+      final opening = WebSocket.connect(
+        endpoint.replace(path: path).toString(),
+        customClient: client,
+        compression: CompressionOptions.compressionOff,
+      );
+      return opening.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {
+          unawaited(
+            opening.then<void>((socket) async {
+              await socket.close();
+            }, onError: (_) {}),
+          );
+          throw TimeoutException('Remote desktop stream');
+        },
+      );
+    }
+
     return _desktop = DesktopChannel(
       id: const Uuid().v4(),
       send: (type, fields) => _send(type, fields),
-      openMedia: () async {
-        final opening = WebSocket.connect(
-          endpoint.replace(path: '/desktop-stream').toString(),
-          customClient: client,
-          compression: CompressionOptions.compressionOff,
-        );
-        return opening.timeout(
-          const Duration(seconds: 5),
-          onTimeout: () {
-            unawaited(
-              opening.then<void>((socket) async {
-                await socket.close();
-              }, onError: (_) {}),
-            );
-            throw TimeoutException('Remote desktop stream');
-          },
-        );
-      },
+      openMedia: () => openStream('/desktop-stream'),
+      openAudio: () => openStream('/desktop-audio'),
       onClosed: (desktop) {
         if (identical(_desktop, desktop)) _desktop = null;
       },

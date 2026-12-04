@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show sin, pi;
+import 'dart:typed_data' show Endian;
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pc_power_mobile/features/barcode/domain/scan.dart';
 import 'package:pc_power_mobile/features/clipboard/domain/clipboard_transfer.dart';
@@ -15,7 +18,13 @@ import 'package:pc_power_mobile/features/files/domain/transfer.dart';
 import 'package:pc_power_mobile/features/quick/domain/quick.dart';
 import 'package:pc_power_mobile/features/remote_desktop/domain/desktop.dart';
 
+class _NetworkTestBinding extends AutomatedTestWidgetsFlutterBinding {
+  @override
+  bool get overrideHttpClient => false;
+}
+
 void main() {
+  _NetworkTestBinding();
   final executable = Platform.environment['PC_POWER_HOST_TEST_EXE'];
   test(
     'Flutter and Rust pair, test, reconnect, deny, revoke and reject a changed key',
@@ -100,6 +109,9 @@ void main() {
         directory,
         trust.records[pc.id]!.clientId,
       );
+      if (Platform.environment['PC_POWER_VERIFY_AUDIO'] == '1') {
+        await _verifyAudio(initial.session, host, directory);
+      }
       if (Platform.environment['PC_POWER_VERIFY_DESKTOP'] == '1') {
         await _verifyCapture(initial.session, host);
       }
@@ -558,6 +570,168 @@ Future<void> _verifyFiles(
   expect(downloaded, orderedEquals(body));
 }
 
+Future<void> _verifyAudio(
+  PcSession connection,
+  _Host host,
+  Directory directory,
+) async {
+  const channel = MethodChannel('pc_power/remote_audio');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final started = <String>[];
+  final stopped = <String>[];
+  final waveform = Completer<void>();
+  messenger.setMockMethodCallHandler(channel, (call) async {
+    final args = call.arguments as Map;
+    final id = args['id'] as String;
+    switch (call.method) {
+      case 'start':
+        expect(args['rate'] as int, inInclusiveRange(8000, 192000));
+        started.add(id);
+      case 'write':
+        final pcm = args['pcm'] as Uint8List;
+        expect(pcm.length % 4, 0);
+        if (!waveform.isCompleted && pcm.any((value) => value != 0)) {
+          waveform.complete();
+        }
+      case 'stop':
+        stopped.add(id);
+    }
+    return null;
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  final desktop = (connection as RemoteDesktopSource).openDesktop()!;
+  final audio = desktop as DesktopAudioTransport;
+  final selected = Completer<void>();
+  final ended = Completer<void>();
+  final lastEvents = <String>[];
+  final subscription = desktop.updates.listen((event) {
+    if (event is DesktopFrame) {
+      desktop.acknowledge(event.sequence);
+    } else {
+      lastEvents.add(switch (event) {
+        DesktopNotice(:final code) => code,
+        DesktopEnded(:final code) => code,
+        _ => event.runtimeType.toString(),
+      });
+    }
+    if (event is DesktopSelection && !selected.isCompleted) selected.complete();
+    if (event is DesktopEnded) {
+      if (!selected.isCompleted) {
+        selected.completeError(
+          StateError('Remote viewer could not start: ${event.code}'),
+        );
+      }
+      if (!ended.isCompleted) ended.complete();
+    }
+  });
+  addTearDown(() async {
+    desktop.close();
+    await subscription.cancel();
+  });
+  Future<void> waitAudio(DesktopAudioState expected) async {
+    if (audio.audioState.value == expected) return;
+    final done = Completer<void>();
+    void check() {
+      final state = audio.audioState.value;
+      if (done.isCompleted) return;
+      if (state == expected) {
+        done.complete();
+      } else if (state == DesktopAudioState.failed) {
+        done.completeError(StateError('The audio stream failed'));
+      }
+    }
+
+    audio.audioState.addListener(check);
+    try {
+      await done.future.timeout(const Duration(seconds: 14));
+    } finally {
+      audio.audioState.removeListener(check);
+    }
+  }
+
+  desktop.start();
+  await selected.future.timeout(
+    const Duration(seconds: 8),
+    onTimeout: () =>
+        fail('No desktop state arrived before starting the audio test'),
+  );
+  await host.status((event) => event['control'] != null);
+  expect(audio.audioState.value, DesktopAudioState.off);
+  expect(started, isEmpty);
+  audio.toggleAudio();
+  await waitAudio(DesktopAudioState.playing);
+  final file = await _writeTestTone(directory);
+  final escaped = file.path.replaceAll("'", "''");
+  final playback = await Process.run('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    "[System.Media.SoundPlayer]::new('$escaped').PlaySync()",
+  ]);
+  expect(playback.exitCode, 0, reason: '${playback.stderr}');
+  await waveform.future.timeout(
+    const Duration(seconds: 4),
+    onTimeout: () =>
+        fail('No Windows PCM reached the Android playback adapter'),
+  );
+  audio.toggleAudio();
+  expect(audio.audioState.value, DesktopAudioState.off);
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  expect(stopped, [started.single]);
+  expect(ended.isCompleted, isFalse);
+  audio.toggleAudio();
+  await waitAudio(DesktopAudioState.playing);
+  expect(started, hasLength(2));
+  expect(started[0], isNot(started[1]));
+
+  await host.send('end_control');
+  await host.status((event) => event['control'] == null);
+  await ended.future.timeout(
+    const Duration(seconds: 8),
+    onTimeout: () => fail(
+      'No desktop-ended event arrived after Windows ended control. Events: $lastEvents, audio: ${audio.audioState.value}',
+    ),
+  );
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  expect(stopped, started);
+  expect(audio.audioState.value, DesktopAudioState.unavailable);
+  await subscription.cancel();
+}
+
+Future<File> _writeTestTone(Directory directory) async {
+  const rate = 48000;
+  const frames = rate ~/ 2;
+  final bytes = ByteData(44 + frames * 2);
+  void tag(int start, String text) {
+    for (var i = 0; i < text.length; i++) {
+      bytes.setUint8(start + i, text.codeUnitAt(i));
+    }
+  }
+
+  tag(0, 'RIFF');
+  bytes.setUint32(4, bytes.lengthInBytes - 8, Endian.little);
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  bytes.setUint32(16, 16, Endian.little);
+  bytes.setUint16(20, 1, Endian.little);
+  bytes.setUint16(22, 1, Endian.little);
+  bytes.setUint32(24, rate, Endian.little);
+  bytes.setUint32(28, rate * 2, Endian.little);
+  bytes.setUint16(32, 2, Endian.little);
+  bytes.setUint16(34, 16, Endian.little);
+  tag(36, 'data');
+  bytes.setUint32(40, frames * 2, Endian.little);
+  for (var i = 0; i < frames; i++) {
+    final sample = (sin(pi * 2 * 523 * i / rate) * 2000).round();
+    bytes.setInt16(44 + i * 2, sample, Endian.little);
+  }
+  return File.fromUri(
+    directory.uri.resolve('test-tone.wav'),
+  ).writeAsBytes(bytes.buffer.asUint8List());
+}
+
 Future<void> _verifyCapture(
   PcSession connection,
   _Host host, {
@@ -739,7 +913,11 @@ class _InputTarget {
     String type, {
     bool Function(Map<String, dynamic>)? matches,
   }) async {
-    while (await _events.moveNext().timeout(const Duration(seconds: 4))) {
+    while (await _events.moveNext().timeout(
+      const Duration(seconds: 4),
+      onTimeout: () =>
+          fail('Input target did not receive $type (PID ${_process.pid}).'),
+    )) {
       final event = jsonDecode(_events.current) as Map<String, dynamic>;
       if (event['type'] == type && (matches == null || matches(event))) {
         return event;

@@ -1,7 +1,7 @@
 use crate::{
     barcode::{self, RecentScans},
     clipboard,
-    desktop::{MAX_JPEG, Remote},
+    desktop::{MAX_JPEG, Remote, audio::PlaybackCapture},
     host::{Approval, ClientSession, Shared},
     protocol::{self, MAX_MESSAGE, Transcript, identifier, kind, message, string},
     quick,
@@ -42,8 +42,10 @@ pub async fn serve(socket: TcpStream, tls: TlsAcceptor, fingerprint: &str, state
         let tls = tls.accept(socket).await?;
         let route = |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
             let path = request.uri().path();
-            if matches!(path, "/session" | "/desktop-stream" | "/files")
-                && request.headers().get("origin").is_none()
+            if matches!(
+                path,
+                "/session" | "/desktop-stream" | "/desktop-audio" | "/files"
+            ) && request.headers().get("origin").is_none()
             {
                 route_name = path.to_owned();
                 Ok(response)
@@ -64,10 +66,16 @@ pub async fn serve(socket: TcpStream, tls: TlsAcceptor, fingerprint: &str, state
         return;
     };
     if route_name != "/session" {
-        if route_name == "/files" {
-            let _ = crate::files::serve(&mut socket, &state).await;
-        } else {
-            let _ = media_session(&mut socket, &state).await;
+        match route_name.as_str() {
+            "/files" => {
+                let _ = crate::files::serve(&mut socket, &state).await;
+            }
+            "/desktop-audio" => {
+                let _ = audio_session(&mut socket, &state).await;
+            }
+            _ => {
+                let _ = media_session(&mut socket, &state).await;
+            }
         }
         let _ = timeout(HANDSHAKE, socket.close(None)).await;
         return;
@@ -531,10 +539,21 @@ async fn handle_desktop(
             });
             send(
                 socket,
-                json!({"v": protocol::VERSION, "type": "desktop_started", "ticket": remote.ticket, "controlId": id}),
+                json!({"v": protocol::VERSION, "type": "desktop_started", "ticket": remote.ticket, "controlId": id, "audio": true}),
             )
             .await?;
             send(socket, snapshot).await?;
+        }
+        "desktop_audio_start" => {
+            let audio = &control.as_ref().context("desktop_inactive")?.remote;
+            let request = incoming["request"].as_u64().context("invalid_message")?;
+            ensure!(!audio.stopped(), "desktop_inactive");
+            send(
+                socket,
+                json!({"v": protocol::VERSION, "type": "desktop_audio_ticket",
+                    "controlId": id, "request": request, "ticket": audio.audio.issue()}),
+            )
+            .await?;
         }
         "desktop_quality" => {
             let control = control.as_ref().context("desktop_inactive")?;
@@ -554,6 +573,92 @@ async fn handle_desktop(
         _ => bail!("invalid_message"),
     }
     Ok(())
+}
+
+async fn audio_session(socket: &mut Socket, state: &Shared) -> Result<()> {
+    let attach = timeout(HANDSHAKE, read(socket)).await??;
+    ensure!(kind(&attach)? == "desktop_audio_attach", "invalid_message");
+    let ticket = string(&attach, "ticket")?;
+    let (mut close, mut replaced) = {
+        let host = state.lock().await;
+        let remote = host
+            .desktop
+            .as_ref()
+            .filter(|remote| !remote.stopped())
+            .context("desktop_inactive")?;
+        let grant = remote.audio.claim(ticket).context("desktop_inactive")?;
+        (remote.closing(), grant)
+    };
+    if close.borrow().is_some() {
+        return Ok(());
+    }
+    let PlaybackCapture {
+        format,
+        mut packets,
+    } = PlaybackCapture::start()?;
+    let rate = tokio::select! {
+        biased;
+        _ = close.changed() => return Ok(()),
+        _ = replaced.changed() => return Ok(()),
+        rate = timeout(HANDSHAKE, format) => rate??,
+    };
+    send(
+        socket,
+        json!({"v": protocol::VERSION, "type": "desktop_audio_format",
+        "encoding": "pcm16le", "rate": rate, "channels": 2}),
+    )
+    .await?;
+    let (mut writer, mut reader) = socket.split();
+    let mut sent = VecDeque::<(u32, Instant)>::new();
+    let mut sequence = 0u32;
+    let latency_limit = Duration::from_secs(1);
+    loop {
+        if close.borrow().is_some() || replaced.has_changed().unwrap_or(true) {
+            return Ok(());
+        }
+        let deadline = sent.front().map(|(_, time)| *time);
+        tokio::select! {
+            biased;
+            _ = close.changed() => return Ok(()),
+            _ = replaced.changed() => return Ok(()),
+            _ = async { if let Some(deadline) = deadline { sleep_until(deadline).await } else { pending().await } } => bail!("audio_timeout"),
+            incoming = reader.next() => {
+                match incoming.transpose()? {
+                    Some(Message::Text(text)) if text.len() <= MAX_MESSAGE => {
+                        let ack: Value = serde_json::from_str(&text)?;
+                        ensure!(kind(&ack)? == "desktop_audio_ack", "invalid_message");
+                        let received = ack["sequence"].as_u64().context("invalid_message")?;
+                        if let Some((expected, _)) = sent.front() {
+                            if received == u64::from(*expected) {
+                                sent.pop_front();
+                            }
+                        }
+                    }
+                    Some(Message::Ping(_)) => timeout(latency_limit, writer.flush()).await??,
+                    Some(Message::Pong(_)) => {}
+                    Some(Message::Close(_)) | None => return Ok(()),
+                    _ => bail!("invalid_message"),
+                }
+            }
+            packet = packets.recv() => {
+                let Some(packet) = packet else { bail!("audio_capture_unavailable") };
+                // Discard live samples during congestion rather than playing them late.
+                if sent.len() < 8 {
+                    sequence = sequence.wrapping_add(1);
+                    let mut frame = Vec::with_capacity(4 + packet.len());
+                    frame.extend_from_slice(&sequence.to_be_bytes());
+                    frame.extend_from_slice(&packet);
+                    tokio::select! {
+                        biased;
+                        _ = close.changed() => return Ok(()),
+                        _ = replaced.changed() => return Ok(()),
+                        written = timeout(latency_limit, writer.send(Message::Binary(frame.into()))) => written??,
+                    }
+                    sent.push_back((sequence, Instant::now() + latency_limit));
+                }
+            }
+        }
+    }
 }
 
 async fn media_session(socket: &mut Socket, state: &Shared) -> Result<()> {

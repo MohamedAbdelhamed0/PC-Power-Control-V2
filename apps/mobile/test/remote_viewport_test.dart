@@ -34,6 +34,13 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Turn on PC audio'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Mute PC audio'), findsOneWidget);
+        await tester.tap(find.byTooltip('Mute PC audio'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Turn on PC audio'), findsOneWidget);
+
         final screen = find.byTooltip('Choose screen');
         expect(screen, findsOneWidget);
         if (size.width > size.height) {
@@ -104,9 +111,20 @@ void main() {
   );
 }
 
-class _ViewerTransport implements RemoteDesktopTransport {
+class _ViewerTransport
+    implements RemoteDesktopTransport, DesktopAudioTransport {
   final _events = StreamController<DesktopEvent>();
   StreamQuality? selected;
+
+  @override
+  final ValueNotifier<DesktopAudioState> audioState = ValueNotifier(DesktopAudioState.off);
+
+  @override
+  void toggleAudio() {
+    audioState.value = audioState.value == DesktopAudioState.off
+        ? DesktopAudioState.playing
+        : DesktopAudioState.off;
+  }
 
   @override
   Stream<DesktopEvent> get updates => _events.stream;

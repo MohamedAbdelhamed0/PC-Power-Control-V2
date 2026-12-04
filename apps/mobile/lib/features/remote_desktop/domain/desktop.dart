@@ -1,0 +1,98 @@
+import 'dart:typed_data';
+
+class DesktopDisplay {
+  const DesktopDisplay({
+    required this.id,
+    required this.label,
+    required this.width,
+    required this.height,
+    required this.primary,
+  });
+
+  final String id;
+  final String label;
+  final int width;
+  final int height;
+  final bool primary;
+}
+
+sealed class DesktopEvent {
+  const DesktopEvent();
+}
+
+class DesktopSelection extends DesktopEvent {
+  const DesktopSelection(
+    this.displays,
+    this.selected,
+    this.generation,
+    this.issue, {
+    this.quality,
+  });
+  final List<DesktopDisplay> displays;
+  final String? selected;
+  final int generation;
+  final String? issue;
+  final StreamQuality? quality;
+}
+
+class DesktopFrame extends DesktopEvent {
+  const DesktopFrame(this.generation, this.sequence, this.jpeg);
+  final int generation;
+  final int sequence;
+  final Uint8List jpeg;
+}
+
+class DesktopFocus extends DesktopEvent {
+  const DesktopFocus(this.generation, this.clickId, this.editable);
+  final int generation;
+  final int clickId;
+  final bool editable;
+}
+
+class DesktopNotice extends DesktopEvent {
+  const DesktopNotice(this.code);
+  final String code;
+}
+
+class DesktopEnded extends DesktopEvent {
+  const DesktopEnded(this.code);
+  final String code;
+}
+
+enum StreamQuality { fast, balanced, sharp }
+
+enum MouseMode { direct, trackpad }
+
+enum MouseTool { pointer, drag, scroll }
+
+enum RemoteKey { escape, tab, enter, backspace, delete, left, right, up, down }
+
+enum MouseButton { left, right }
+
+typedef DesktopPoint = ({double x, double y});
+
+abstract interface class RemoteDesktopTransport {
+  Stream<DesktopEvent> get updates;
+  void start();
+  void select(String id);
+  void setQuality(StreamQuality quality);
+  void move(int generation, DesktopPoint position);
+  void relative(int generation, double dx, double dy);
+  void click(
+    int generation,
+    MouseButton button, {
+    DesktopPoint? position,
+    int? clickId,
+  });
+  void press(int generation, DesktopPoint? position);
+  void release(int generation);
+  void scroll(int generation, int steps);
+  void write(int generation, String text);
+  void key(int generation, RemoteKey key);
+  void acknowledge(int sequence);
+  void close();
+}
+
+abstract interface class RemoteDesktopSource {
+  RemoteDesktopTransport? openDesktop();
+}

@@ -1,0 +1,26 @@
+name: pc_power_mobile
+description: Android remote for PC Power Control.
+publish_to: none
+version: 2.0.0+2
+environment:
+  sdk: ^3.12.2
+resolution: workspace
+dependencies:
+  characters: ^1.4.1
+  flutter:
+    sdk: flutter
+  crypto: ^3.0.6
+  flutter_riverpod: ^3.0.3
+  flutter_secure_storage: ^10.0.0
+  go_router: ^17.0.0
+  mobile_scanner: ^7.5.0
+  pc_power_ui:
+    path: ../../packages/pc_power_ui
+  sqflite: ^2.4.2
+  uuid: ^4.5.2
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

@@ -1,0 +1,17 @@
+.dart_tool/
+build/
+target/
+.idea/
+.gradle/
+.kotlin/
+.cxx/
+coverage/
+*.iml
+.flutter-plugins-dependencies
+local.properties
+key.properties
+*.jks
+*.keystore
+.env
+.env.*
+*.apk

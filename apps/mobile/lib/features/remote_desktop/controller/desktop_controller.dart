@@ -19,6 +19,7 @@ class DesktopView {
     this.selected,
     this.quality,
     this.extraTools = false,
+    this.trackpadOnly = false,
     this.generation,
     this.notice,
     this.ended = false,
@@ -33,6 +34,7 @@ class DesktopView {
   final String? selected;
   final StreamQuality? quality;
   final bool extraTools;
+  final bool trackpadOnly;
   final int? generation;
   final String? notice;
   final bool ended;
@@ -41,6 +43,14 @@ class DesktopView {
   final MouseMode mode;
   final MouseTool tool;
   final int keyboardRequest;
+
+  bool get acceptsInput =>
+      !ended &&
+      !switching &&
+      (hasFrame ||
+          (trackpadOnly &&
+              selected != null &&
+              notice != 'display_unavailable'));
 
   DesktopDisplay? get display =>
       displays.where((item) => item.id == selected).firstOrNull;
@@ -58,6 +68,7 @@ class DesktopView {
     selected: selected,
     quality: quality,
     extraTools: extraTools,
+    trackpadOnly: trackpadOnly,
     generation: generation,
     notice: clearNotice ? null : (notice ?? this.notice),
     ended: ended,
@@ -100,13 +111,12 @@ class DesktopController extends Notifier<DesktopView> {
     return const DesktopView();
   }
 
-  int? get _ready =>
-      !_disposed && !state.ended && !state.switching && state.hasFrame
-      ? state.generation
-      : null;
+  int? get _ready => !_disposed && state.acceptsInput ? state.generation : null;
 
   void select(String id) {
-    if (_disposed || state.ended || (id == state.selected && state.hasFrame)) {
+    if (_disposed ||
+        state.ended ||
+        (id == state.selected && state.acceptsInput)) {
       return;
     }
     release();
@@ -249,6 +259,7 @@ class DesktopController extends Notifier<DesktopView> {
         :final issue,
         :final quality,
         :final extraTools,
+        :final trackpadOnly,
       ):
         final changed = generation != state.generation;
         if (changed || issue != null) {
@@ -264,10 +275,11 @@ class DesktopController extends Notifier<DesktopView> {
           selected: selected,
           quality: quality,
           extraTools: extraTools,
+          trackpadOnly: trackpadOnly,
           generation: generation,
           hasFrame: !changed && issue == null && state.hasFrame,
           notice: issue,
-          mode: state.mode,
+          mode: trackpadOnly ? MouseMode.trackpad : state.mode,
           tool: state.tool,
           keyboardRequest: state.keyboardRequest,
         );

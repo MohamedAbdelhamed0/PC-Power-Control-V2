@@ -27,10 +27,15 @@ class PairedPhone {
 }
 
 class ActiveControl {
-  const ActiveControl({required this.phoneName, this.display});
+  const ActiveControl({
+    required this.phoneName,
+    this.display,
+    this.trackpad = false,
+  });
 
   final String phoneName;
   final String? display;
+  final bool trackpad;
 }
 
 class HostStatus {

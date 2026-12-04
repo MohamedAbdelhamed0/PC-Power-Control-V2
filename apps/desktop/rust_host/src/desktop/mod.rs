@@ -65,6 +65,7 @@ struct Gate {
 
 pub struct Remote {
     pub owner: Uuid,
+    pub video: bool,
     pub phone_name: String,
     pub ticket: String,
     pub audio: audio::AudioAccess,
@@ -78,7 +79,7 @@ pub struct Remote {
 }
 
 impl Remote {
-    pub fn start(owner: Uuid, phone_name: String) -> Result<Self> {
+    pub fn start(owner: Uuid, phone_name: String, video: bool) -> Result<Self> {
         ensure!(input::interactive(), "desktop_unavailable");
         input::dpi_aware();
         let monitors = displays();
@@ -91,13 +92,13 @@ impl Remote {
             selected.as_ref(),
             1,
             None,
-            Quality::default(),
+            video.then_some(Quality::default()),
         ));
         let (frame, frames) = watch::channel(None);
         let (close, _) = watch::channel(None);
         let (notices, _) = broadcast::channel(16);
         let gate = Arc::new(Mutex::new(Gate {
-            attached: false,
+            attached: !video,
             stopped: false,
         }));
         let opened = Instant::now();
@@ -106,10 +107,18 @@ impl Remote {
         let worker_notices = notices.clone();
         let worker_gate = gate.clone();
         thread::Builder::new()
-            .name("desktop-capture".into())
+            .name(
+                if video {
+                    "desktop-capture"
+                } else {
+                    "desktop-trackpad"
+                }
+                .into(),
+            )
             .spawn(move || {
                 Worker {
                     commands,
+                    video,
                     state,
                     frame,
                     close: worker_close,
@@ -122,7 +131,7 @@ impl Remote {
                     quality: Quality::default(),
                     sequence: 0,
                     capture: None,
-                    ready: false,
+                    ready: !video,
                     issue: None,
                     input: InputState::default(),
                 }
@@ -130,6 +139,7 @@ impl Remote {
             })?;
         Ok(Self {
             owner,
+            video,
             phone_name,
             ticket: hex::encode(random::<[u8; 32]>()),
             audio: audio::AudioAccess::new(),
@@ -151,6 +161,7 @@ impl Remote {
     }
 
     pub fn set_quality(&self, quality: Quality) -> Result<()> {
+        ensure!(self.video, "invalid_message");
         self.commands
             .try_send(Command::Quality(quality))
             .map_err(|_| anyhow::anyhow!("desktop_busy"))
@@ -177,7 +188,8 @@ impl Remote {
     pub fn claim(&self, ticket: &str) -> bool {
         use subtle::ConstantTimeEq;
         let mut gate = self.gate.lock().unwrap();
-        if gate.attached
+        if !self.video
+            || gate.attached
             || gate.stopped
             || self.opened.elapsed() >= ATTACH_TIMEOUT
             || !bool::from(self.ticket.as_bytes().ct_eq(ticket.as_bytes()))
@@ -219,7 +231,7 @@ impl Remote {
             .as_array()
             .and_then(|monitors| monitors.iter().find(|monitor| &monitor["id"] == selected))
             .and_then(|monitor| monitor["label"].as_str());
-        json!({ "phoneName": self.phone_name, "display": label })
+        json!({ "phoneName": self.phone_name, "display": label, "trackpad": !self.video })
     }
 }
 
@@ -238,6 +250,7 @@ fn stop(gate: &Mutex<Gate>, close: &watch::Sender<Option<&'static str>>, reason:
 }
 
 struct Worker {
+    video: bool,
     commands: mpsc::Receiver<Command>,
     state: watch::Sender<Value>,
     frame: watch::Sender<Option<Arc<Frame>>>,
@@ -286,7 +299,7 @@ impl Worker {
                 }
                 self.refresh_displays();
             }
-            if attached && self.selected.is_some() && now >= next_frame {
+            if self.video && attached && self.selected.is_some() && now >= next_frame {
                 next_frame = now
                     + if self.issue.is_some() {
                         PROBE_INTERVAL
@@ -394,7 +407,7 @@ impl Worker {
 
     fn reset(&mut self, new_display: Option<Display>, issue: Option<&'static str>) {
         self.input.release();
-        self.ready = false;
+        self.ready = !self.video && new_display.is_some();
         self.selected = new_display;
         self.generation = self.generation.wrapping_add(1);
         self.capture = None;
@@ -443,7 +456,7 @@ impl Worker {
             self.selected.as_ref(),
             self.generation,
             self.issue,
-            self.quality,
+            self.video.then_some(self.quality),
         ));
     }
 
@@ -459,10 +472,10 @@ fn desktop_state(
     selected: Option<&Display>,
     generation: u32,
     issue: Option<&str>,
-    quality: Quality,
+    quality: Option<Quality>,
 ) -> Value {
     json!({
-        "v": protocol::VERSION, "type": "desktop_state", "tools": true,
+        "v": protocol::VERSION, "type": "desktop_state", "tools": true, "trackpadOnly": quality.is_none(),
         "displays": monitors.iter().map(Display::descriptor).collect::<Vec<_>>(),
         "selected": selected.map(|display| &display.id),
         "generation": generation,

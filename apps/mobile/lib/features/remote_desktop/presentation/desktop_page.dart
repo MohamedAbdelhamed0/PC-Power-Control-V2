@@ -10,10 +10,16 @@ import '../controller/desktop_controller.dart';
 import '../domain/desktop.dart';
 import 'desktop_viewport.dart';
 import 'keyboard_relay.dart';
+import 'quick_trackpad.dart';
 
 class DesktopRouteArgs {
-  const DesktopRouteArgs(this.name, this.transport);
+  const DesktopRouteArgs(
+    this.name,
+    this.transport, {
+    this.trackpadOnly = false,
+  });
   final String name;
+  final bool trackpadOnly;
   final RemoteDesktopTransport transport;
 }
 
@@ -83,7 +89,8 @@ class _DesktopPageState extends ConsumerState<DesktopPage>
   Widget build(BuildContext context) {
     final provider = desktopProvider(widget.args.transport);
     final state = ref.watch(provider);
-    final ready = !state.ended && !state.switching && state.hasFrame;
+    final ready = state.acceptsInput;
+    final trackpad = widget.args.trackpadOnly;
     final display = state.display;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     ref.listen(provider, (previous, next) {
@@ -102,7 +109,8 @@ class _DesktopPageState extends ConsumerState<DesktopPage>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!wide) _tools(state, ready, wide: false),
-        if (widget.args.transport case final DesktopAudioTransport audio)
+        if (widget.args.transport case final DesktopAudioTransport audio
+            when !trackpad)
           ValueListenableBuilder<DesktopAudioState>(
             valueListenable: audio.audioState,
             builder: (context, value, _) => value == DesktopAudioState.failed
@@ -122,26 +130,40 @@ class _DesktopPageState extends ConsumerState<DesktopPage>
           ),
         Expanded(
           child: ready && display != null
-              ? DesktopViewport(
-                  key: ValueKey(display.id),
-                  display: display,
-                  picture: _controller.picture,
-                  mode: state.mode,
-                  tool: state.tool,
-                  fit: _fit,
-                  move: _controller.move,
-                  click: (point) {
-                    if (_keyboard.open) _keyboard.hide();
-                    _controller.click(MouseButton.left, position: point);
-                  },
-                  rightClick: (point) {
-                    _keyboard.hide();
-                    _controller.click(MouseButton.right, position: point);
-                  },
-                  press: _controller.press,
-                  release: _controller.release,
-                  scroll: _controller.scroll,
-                )
+              ? trackpad
+                    ? QuickTrackpad(
+                        key: ValueKey(display.id),
+                        tool: state.tool,
+                        move: (delta) =>
+                            _controller.move(null, dx: delta.dx, dy: delta.dy),
+                        click: (button) {
+                          if (_keyboard.open) _keyboard.hide();
+                          _controller.click(button);
+                        },
+                        press: () => _controller.press(null),
+                        release: _controller.release,
+                        scroll: _controller.scroll,
+                      )
+                    : DesktopViewport(
+                        key: ValueKey(display.id),
+                        display: display,
+                        picture: _controller.picture,
+                        mode: state.mode,
+                        tool: state.tool,
+                        fit: _fit,
+                        move: _controller.move,
+                        click: (point) {
+                          if (_keyboard.open) _keyboard.hide();
+                          _controller.click(MouseButton.left, position: point);
+                        },
+                        rightClick: (point) {
+                          _keyboard.hide();
+                          _controller.click(MouseButton.right, position: point);
+                        },
+                        press: _controller.press,
+                        release: _controller.release,
+                        scroll: _controller.scroll,
+                      )
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -157,8 +179,12 @@ class _DesktopPageState extends ConsumerState<DesktopPage>
                             ? 'Switching display'
                             : state.notice == 'display_unavailable'
                             ? 'Choose a display'
+                            : trackpad
+                            ? 'Connecting trackpad'
                             : 'Opening live view',
-                        description: _description(state.notice),
+                        description: trackpad && state.notice == null
+                            ? 'Connecting to ${widget.args.name}.'
+                            : _description(state.notice),
                       ),
                       if (state.ended) ...[
                         const SizedBox(height: 12),
@@ -185,15 +211,17 @@ class _DesktopPageState extends ConsumerState<DesktopPage>
                     padding: const EdgeInsets.only(right: 12),
                     child: Center(
                       child: StatusLabel(
-                        label: 'Live',
-                        icon: Icons.videocam_outlined,
+                        label: trackpad ? 'Connected' : 'Live',
+                        icon: trackpad
+                            ? Icons.link_rounded
+                            : Icons.videocam_outlined,
                         active: true,
                       ),
                     ),
                   ),
               ],
               title: Text(
-                widget.args.name,
+                trackpad ? 'Quick trackpad' : widget.args.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -232,7 +260,8 @@ class _DesktopPageState extends ConsumerState<DesktopPage>
                 onPressed: () => Navigator.maybePop(context),
                 icon: const Icon(Icons.arrow_back_rounded),
               ),
-            if (widget.args.transport case final DesktopAudioTransport audio)
+            if (widget.args.transport case final DesktopAudioTransport audio
+                when !widget.args.trackpadOnly)
               ValueListenableBuilder<DesktopAudioState>(
                 valueListenable: audio.audioState,
                 builder: (context, value, _) {
@@ -284,27 +313,28 @@ class _DesktopPageState extends ConsumerState<DesktopPage>
               icon: const Icon(Icons.desktop_windows_outlined),
               iconSize: 20,
             ),
-            PopupMenuButton<MouseMode>(
-              tooltip: 'Mouse mode',
-              enabled: ready,
-              onSelected: _controller.setMode,
-              itemBuilder: (context) => [
-                for (final mode in MouseMode.values)
-                  CheckedPopupMenuItem<MouseMode>(
-                    value: mode,
-                    checked: mode == state.mode,
-                    child: Text(
-                      mode == MouseMode.direct ? 'Direct touch' : 'Trackpad',
+            if (!widget.args.trackpadOnly)
+              PopupMenuButton<MouseMode>(
+                tooltip: 'Mouse mode',
+                enabled: ready,
+                onSelected: _controller.setMode,
+                itemBuilder: (context) => [
+                  for (final mode in MouseMode.values)
+                    CheckedPopupMenuItem<MouseMode>(
+                      value: mode,
+                      checked: mode == state.mode,
+                      child: Text(
+                        mode == MouseMode.direct ? 'Direct touch' : 'Trackpad',
+                      ),
                     ),
-                  ),
-              ],
-              icon: Icon(
-                state.mode == MouseMode.direct
-                    ? Icons.touch_app_outlined
-                    : Icons.mouse_outlined,
+                ],
+                icon: Icon(
+                  state.mode == MouseMode.direct
+                      ? Icons.touch_app_outlined
+                      : Icons.mouse_outlined,
+                ),
+                iconSize: 20,
               ),
-              iconSize: 20,
-            ),
             PopupMenuButton<String>(
               tooltip: 'Mouse tools',
               enabled: ready,
@@ -396,11 +426,12 @@ class _DesktopPageState extends ConsumerState<DesktopPage>
               onPressed: ready ? () => _showControls(state.extraTools) : null,
               icon: const Icon(Icons.keyboard_command_key_rounded),
             ),
-            IconButton(
-              tooltip: 'Fit screen',
-              onPressed: ready ? () => setState(() => _fit++) : null,
-              icon: const Icon(Icons.fit_screen_outlined),
-            ),
+            if (!widget.args.trackpadOnly)
+              IconButton(
+                tooltip: 'Fit screen',
+                onPressed: ready ? () => setState(() => _fit++) : null,
+                icon: const Icon(Icons.fit_screen_outlined),
+              ),
           ],
         ),
       ),

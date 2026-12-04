@@ -16,9 +16,11 @@ class DesktopChannel implements RemoteDesktopTransport, DesktopAudioTransport {
     required this.openMedia,
     required this.openAudio,
     required this.onClosed,
+    this.trackpadOnly = false,
   });
 
   final String id;
+  final bool trackpadOnly;
   final void Function(String, Map<String, Object?>) send;
   final Future<WebSocket> Function() openMedia;
   final Future<WebSocket> Function() openAudio;
@@ -39,6 +41,7 @@ class DesktopChannel implements RemoteDesktopTransport, DesktopAudioTransport {
   Timer? _opening;
   bool _closed = false;
   bool _started = false;
+  bool _inputAttached = false;
 
   @override
   Stream<DesktopEvent> get updates => _events.stream;
@@ -51,13 +54,22 @@ class DesktopChannel implements RemoteDesktopTransport, DesktopAudioTransport {
       const Duration(seconds: 12),
       () => _finish('stream_timeout'),
     );
-    _send('desktop_start');
+    _send('desktop_start', {if (trackpadOnly) 'mode': 'trackpad'});
   }
 
   void receive(Map<String, dynamic> message) {
     if (_closed || message['controlId'] != id) return;
     switch (message['type']) {
       case 'desktop_started':
+        if (trackpadOnly) {
+          if (message['mode'] != 'trackpad') {
+            _finish('invalid_message');
+            return;
+          }
+          _inputAttached = true;
+          _opening?.cancel();
+          return;
+        }
         if (message['audio'] == true) _audio.available();
         final ticket = message['ticket'];
         if (ticket is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(ticket)) {
@@ -98,6 +110,10 @@ class DesktopChannel implements RemoteDesktopTransport, DesktopAudioTransport {
             generation,
             message['issue'] as String?,
             extraTools: message['tools'] == true,
+            trackpadOnly:
+                trackpadOnly &&
+                _inputAttached &&
+                message['trackpadOnly'] == true,
             quality: StreamQuality.values
                 .where((value) => value.name == message['quality'])
                 .firstOrNull,
@@ -113,7 +129,7 @@ class DesktopChannel implements RemoteDesktopTransport, DesktopAudioTransport {
         }
       case 'desktop_notice':
         final code = message['code'] as String? ?? 'invalid_message';
-        if (_media == null) {
+        if (_media == null && !_inputAttached) {
           _finish(code);
         } else {
           _events.add(DesktopNotice(code));

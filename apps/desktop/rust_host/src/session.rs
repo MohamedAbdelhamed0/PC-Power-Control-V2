@@ -169,7 +169,7 @@ async fn session(
         }
         send(
             socket,
-            json!({"v": protocol::VERSION, "type": "ready", "desktop": true, "files": true, "barcode": true, "quick": true, "clipboard": true, "presentation": true, "gamepad": true, "gamepadCoop": true}),
+            json!({"v": protocol::VERSION, "type": "ready", "desktop": true, "files": true, "barcode": true, "quick": true, "clipboard": true, "presentation": true, "gamepad": true, "gamepadCoop": true, "trackpad": true}),
         )
         .await?;
     } else {
@@ -486,7 +486,7 @@ async fn pair(
     }
     send(
         socket,
-        json!({"v": protocol::VERSION, "type": "paired", "token": token, "desktop": true, "files": true, "barcode": true, "quick": true, "clipboard": true, "presentation": true, "gamepad": true, "gamepadCoop": true}),
+        json!({"v": protocol::VERSION, "type": "paired", "token": token, "desktop": true, "files": true, "barcode": true, "quick": true, "clipboard": true, "presentation": true, "gamepad": true, "gamepadCoop": true, "trackpad": true}),
     )
     .await
 }
@@ -574,6 +574,12 @@ async fn handle_desktop(
     match action {
         "desktop_start" => {
             ensure!(control.is_none(), "desktop_busy");
+            let video = match incoming.get("mode") {
+                None => true,
+                Some(Value::String(mode)) if mode == "viewer" => true,
+                Some(Value::String(mode)) if mode == "trackpad" => false,
+                _ => bail!("invalid_message"),
+            };
             let remote = {
                 let mut host = state.lock().await;
                 ensure!(host.desktop.is_none(), "desktop_busy");
@@ -584,7 +590,7 @@ async fn handle_desktop(
                     .context("desktop_inactive")?
                     .name
                     .clone();
-                let remote = Arc::new(Remote::start(owner, phone_name)?);
+                let remote = Arc::new(Remote::start(owner, phone_name, video)?);
                 host.desktop = Some(remote.clone());
                 host.publish();
                 remote
@@ -601,7 +607,11 @@ async fn handle_desktop(
             });
             send(
                 socket,
-                json!({"v": protocol::VERSION, "type": "desktop_started", "ticket": remote.ticket, "controlId": id, "audio": true}),
+                if video {
+                    json!({"v": protocol::VERSION, "type": "desktop_started", "ticket": remote.ticket, "controlId": id, "audio": true})
+                } else {
+                    json!({"v": protocol::VERSION, "type": "desktop_started", "mode": "trackpad", "controlId": id})
+                },
             )
             .await?;
             send(socket, snapshot).await?;
@@ -609,7 +619,7 @@ async fn handle_desktop(
         "desktop_audio_start" => {
             let audio = &control.as_ref().context("desktop_inactive")?.remote;
             let request = incoming["request"].as_u64().context("invalid_message")?;
-            ensure!(!audio.stopped(), "desktop_inactive");
+            ensure!(audio.video && !audio.stopped(), "desktop_inactive");
             send(
                 socket,
                 json!({"v": protocol::VERSION, "type": "desktop_audio_ticket",

@@ -76,9 +76,11 @@ void main() {
       expect(connected.desktopAvailable, isTrue);
       expect(connected.gamepadAvailable, isTrue);
       expect(connected.gamepadCoopAvailable, isTrue);
+      expect(connected.trackpadAvailable, isTrue);
       await _verifyGamepad(initial.session);
       await _verifyXbox(initial.session);
       await _verifyCoop(initial.session, host, pc);
+      await _verifyQuickTrackpad(initial.session, host);
       expect(connected.presentationAvailable, isTrue);
       expect(trust.records[pc.id]?.token.length, 64);
       await _verifyClipboard(
@@ -394,6 +396,55 @@ Future<void> _verifyCoop(
   expect((await slots())[twoPlayer], isNull);
   await second.close();
   await host.send('revoke', {'clientId': secondTrust.records[pc.id]!.clientId});
+}
+
+Future<void> _verifyQuickTrackpad(PcSession session, _Host host) async {
+  if (Platform.environment['PC_POWER_VERIFY_TRACKPAD'] != '1') return;
+  final target = await _InputTarget.open(trackpad: true);
+  final pad = (session as QuickTrackpadSource).openQuickTrackpad()!;
+  final ready = Completer<DesktopSelection>();
+  final stopped = Completer<String>();
+  var frames = 0;
+  final listener = pad.updates.listen((event) {
+    if (event is DesktopSelection && !ready.isCompleted) ready.complete(event);
+    if (event is DesktopFrame) frames++;
+    if (event is DesktopEnded) {
+      if (!ready.isCompleted) {
+        ready.completeError(
+          StateError('Quick trackpad could not start: ${event.code}'),
+        );
+      }
+      if (!stopped.isCompleted) stopped.complete(event.code);
+    }
+  });
+  try {
+    pad.start();
+    final selection = await ready.future.timeout(const Duration(seconds: 8));
+    expect(selection.trackpadOnly, isTrue);
+    expect(selection.quality, isNull);
+    await host.status(
+      (event) => (event['control'] as Map?)?['trackpad'] == true,
+    );
+    pad.relative(selection.generation, 8, 0);
+    pad.click(selection.generation, MouseButton.left);
+    final click = await target.event('edit_click');
+    expect(click['x'], greaterThan(100));
+    pad.write(selection.generation, 'quick trackpad test');
+    final typed = await target.event(
+      'text',
+      matches: (event) => event['value'] == 'quick trackpad test',
+    );
+    expect(typed['value'], 'quick trackpad test');
+    expect(frames, 0);
+    await host.send('end_control');
+    expect(
+      await stopped.future.timeout(const Duration(seconds: 8)),
+      'ended_by_host',
+    );
+  } finally {
+    pad.close();
+    await listener.cancel();
+  }
 }
 
 Future<void> _verifyClipboard(
@@ -1053,6 +1104,7 @@ class _InputTarget {
   static Future<_InputTarget> open({
     bool presentation = false,
     bool gamepad = false,
+    bool trackpad = false,
   }) async {
     final process = await Process.start('powershell.exe', [
       '-NoProfile',
@@ -1064,6 +1116,7 @@ class _InputTarget {
       'test/support/remote_input_target.ps1',
       if (presentation) '-PresentationKeys',
       if (gamepad) '-GamepadKeys',
+      if (trackpad) '-TrackpadInput',
     ]);
     final events = StreamIterator(
       process.stdout.transform(utf8.decoder).transform(const LineSplitter()),

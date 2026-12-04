@@ -19,6 +19,7 @@ class ConnectionUpdate {
     this.desktopAvailable = false,
     this.gamepadAvailable = false,
     this.gamepadCoopAvailable = false,
+    this.trackpadAvailable = false,
     this.filesAvailable = false,
     this.barcodeAvailable = false,
     this.quickAvailable = false,
@@ -34,6 +35,7 @@ class ConnectionUpdate {
   final bool desktopAvailable;
   final bool gamepadAvailable;
   final bool gamepadCoopAvailable;
+  final bool trackpadAvailable;
   final bool filesAvailable;
   final bool barcodeAvailable;
   final bool quickAvailable;

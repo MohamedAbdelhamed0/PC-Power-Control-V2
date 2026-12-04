@@ -138,7 +138,9 @@ class HostPage extends ConsumerWidget {
                 children: [
                   SectionTitle(
                     '${control.phoneName} is controlling this PC',
-                    description: control.display == null
+                    description: control.trackpad
+                        ? 'Quick trackpad connected'
+                        : control.display == null
                         ? 'Waiting for a display selection.'
                         : 'Sharing ${control.display}',
                   ),

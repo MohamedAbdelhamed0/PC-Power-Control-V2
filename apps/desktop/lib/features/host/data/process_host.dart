@@ -176,6 +176,7 @@ class ProcessHost
                 : ActiveControl(
                     phoneName: control['phoneName'] as String,
                     display: control['display'] as String?,
+                    trackpad: control['trackpad'] == true,
                   ),
           ),
         ),

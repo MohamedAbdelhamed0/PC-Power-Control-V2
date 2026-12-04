@@ -257,6 +257,17 @@ class ConnectionController extends Notifier<ConnectionUpdate> {
     return (session as GamepadSource).openGamepad();
   }
 
+  RemoteDesktopTransport? openQuickTrackpad(String pcId) {
+    final session = _session;
+    if (_pc?.id != pcId ||
+        state.phase != ConnectionPhase.connected ||
+        !state.trackpadAvailable ||
+        session is! QuickTrackpadSource) {
+      return null;
+    }
+    return (session as QuickTrackpadSource).openQuickTrackpad();
+  }
+
   RemoteDesktopTransport? openDesktop() {
     final session = _session;
     return session is RemoteDesktopSource

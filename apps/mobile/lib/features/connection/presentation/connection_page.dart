@@ -157,6 +157,24 @@ class ConnectionPage extends ConsumerWidget {
       const SizedBox(height: 8),
       FeatureTiles(
         children: [
+          if (state.trackpadAvailable)
+            FeatureTile(
+              icon: Icons.mouse_outlined,
+              title: 'Quick trackpad',
+              detail: 'Mouse and keyboard without video',
+              onTap: () {
+                final trackpad = controller.openQuickTrackpad(pc.id);
+                if (trackpad == null) return;
+                context.push<void>(
+                  '/desktop',
+                  extra: DesktopRouteArgs(
+                    pc.name,
+                    trackpad,
+                    trackpadOnly: true,
+                  ),
+                );
+              },
+            ),
           if (state.filesAvailable)
             FeatureTile(
               icon: Icons.folder_outlined,

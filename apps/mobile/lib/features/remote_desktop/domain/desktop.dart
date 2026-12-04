@@ -30,6 +30,7 @@ class DesktopSelection extends DesktopEvent {
     this.issue, {
     this.quality,
     this.extraTools = false,
+    this.trackpadOnly = false,
   });
   final List<DesktopDisplay> displays;
   final String? selected;
@@ -37,6 +38,7 @@ class DesktopSelection extends DesktopEvent {
   final String? issue;
   final StreamQuality? quality;
   final bool extraTools;
+  final bool trackpadOnly;
 }
 
 class DesktopFrame extends DesktopEvent {
@@ -125,6 +127,10 @@ enum DesktopAudioState { unavailable, off, connecting, playing, failed }
 abstract interface class DesktopAudioTransport {
   ValueListenable<DesktopAudioState> get audioState;
   void toggleAudio();
+}
+
+abstract interface class QuickTrackpadSource {
+  RemoteDesktopTransport? openQuickTrackpad();
 }
 
 abstract interface class RemoteDesktopSource {

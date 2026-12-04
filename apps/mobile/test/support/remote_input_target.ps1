@@ -1,4 +1,4 @@
-param([switch]$PresentationKeys, [switch]$GamepadKeys)
+param([switch]$PresentationKeys, [switch]$GamepadKeys, [switch]$TrackpadInput)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Windows.Forms
@@ -56,6 +56,9 @@ if ($GamepadKeys) {
     $edit.add_KeyDown({ Send-Event @{ type = 'gamepad_down'; key = [string]$_.KeyCode } })
     $edit.add_KeyUp({ Send-Event @{ type = 'gamepad_up'; key = [string]$_.KeyCode } })
 }
+if ($TrackpadInput) {
+    $edit.add_MouseDown({ Send-Event @{ type = 'edit_click'; x = $_.X } })
+}
 $edit.add_TextChanged({ Send-Event @{ type = 'text'; value = $edit.Text } })
 $panel.add_MouseMove({ Send-Event @{ type = 'move'; x = $_.X; y = $_.Y } })
 $panel.add_MouseDown({ Send-Event @{ type = 'down'; button = [string]$_.Button } })
@@ -63,6 +66,9 @@ $panel.add_MouseUp({ Send-Event @{ type = 'up'; button = [string]$_.Button } })
 $form.add_Shown({
     $form.Activate()
     $null = $edit.Focus()
+    if ($TrackpadInput) {
+        [Windows.Forms.Cursor]::Position = $edit.PointToScreen([Drawing.Point]::new(100, 10))
+    }
     Send-Event @{
         type = 'ready'
         foreground = (!$GamepadKeys -or [GamepadWindow]::GetForegroundWindow() -eq $form.Handle)

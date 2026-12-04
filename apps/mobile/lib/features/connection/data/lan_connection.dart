@@ -36,6 +36,7 @@ class _LanSession
     implements
         PcSession,
         RemoteDesktopSource,
+        QuickTrackpadSource,
         GamepadSource,
         FilesConnection,
         BarcodeSession,
@@ -61,6 +62,7 @@ class _LanSession
   bool _desktopAvailable = false;
   bool _gamepadAvailable = false;
   bool _gamepadCoopAvailable = false;
+  bool _trackpadAvailable = false;
   bool _barcodeAvailable = false;
   bool _quickAvailable = false;
   bool _clipboardAvailable = false;
@@ -108,6 +110,7 @@ class _LanSession
       _desktopAvailable = ready['desktop'] == true;
       _gamepadAvailable = ready['gamepad'] == true;
       _gamepadCoopAvailable = ready['gamepadCoop'] == true;
+      _trackpadAvailable = ready['trackpad'] == true;
       filesAvailable = ready['files'] == true;
       _barcodeAvailable = ready['barcode'] == true;
       _quickAvailable = ready['quick'] == true;
@@ -483,12 +486,18 @@ class _LanSession
   }
 
   @override
-  RemoteDesktopTransport? openDesktop() {
+  RemoteDesktopTransport? openDesktop() => _openDesktop(trackpadOnly: false);
+
+  @override
+  RemoteDesktopTransport? openQuickTrackpad() =>
+      _openDesktop(trackpadOnly: true);
+
+  RemoteDesktopTransport? _openDesktop({required bool trackpadOnly}) {
     final endpoint = _endpoint;
     final client = _client;
     if (_closed ||
         !_connected ||
-        !_desktopAvailable ||
+        !(trackpadOnly ? _trackpadAvailable : _desktopAvailable) ||
         endpoint == null ||
         client == null ||
         _desktop != null) {
@@ -516,6 +525,7 @@ class _LanSession
     return _desktop = DesktopChannel(
       id: const Uuid().v4(),
       send: (type, fields) => _send(type, fields),
+      trackpadOnly: trackpadOnly,
       openMedia: () => openStream('/desktop-stream'),
       openAudio: () => openStream('/desktop-audio'),
       onClosed: (desktop) {
@@ -553,6 +563,7 @@ class _LanSession
       desktopAvailable: _desktopAvailable,
       gamepadAvailable: _gamepadAvailable,
       gamepadCoopAvailable: _gamepadCoopAvailable,
+      trackpadAvailable: _trackpadAvailable,
       filesAvailable: filesAvailable,
       barcodeAvailable: _barcodeAvailable,
       quickAvailable: _quickAvailable,

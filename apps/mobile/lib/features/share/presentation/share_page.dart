@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pc_power_ui/pc_power_ui.dart';
 
+import '../../../ui/mobile_widgets.dart';
 import '../../clipboard/domain/clipboard_transfer.dart';
 import '../../connection/controller/connection_controller.dart';
 import '../../discovery/domain/discovery.dart';
@@ -82,126 +83,118 @@ class _SharePageState extends ConsumerState<SharePage> {
     final hasContents = items.text != null || items.files.isNotEmpty;
     return PopScope(
       canPop: !_sending,
-      child: Scaffold(
-        appBar: AppBar(title: const Text('Send to PC')),
-        body: SafeArea(
-          top: false,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-            children: [
-              if (items.issue case final issue?) ...[
-                EmptyPanel(
-                  icon: Icons.info_outline,
-                  title: 'Share details',
-                  description: issue,
-                ),
-                const SizedBox(height: 12),
-              ],
-              if (hasContents) ...[
-                if (items.text case final text?) ...[
-                  PcPanel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SectionTitle('Clipboard text'),
-                        const SizedBox(height: 8),
-                        Text(
-                          text,
-                          maxLines: 5,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                for (final file in items.files) ...[
-                  DeviceTile(
-                    icon: Icons.insert_drive_file_outlined,
-                    title: file.name,
-                    detail: _queued.contains(file.id)
-                        ? 'Queued'
-                        : 'Shared file',
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                const SizedBox(height: 8),
-                ...targets.when(
-                  loading: () => [const LinearProgressIndicator()],
-                  error: (_, _) => [const Text('Could not load paired PCs.')],
-                  data: (available) {
-                    final chosen = _deliveryPc ?? _selected ?? active?.id;
-                    final selected =
-                        available.where((pc) => pc.id == chosen).firstOrNull ??
-                        (_deliveryPc == null && available.length == 1
-                            ? available.single
-                            : null);
-                    return [
-                      if (_complete) ...[
-                        if (_queued.isNotEmpty)
-                          Text(
-                            '${_queued.length} file${_queued.length == 1 ? '' : 's'} queued. Follow progress in Files.',
-                          ),
-                        if (_textSent)
-                          const Text('Text copied to the Windows clipboard.'),
-                      ] else if (available.isEmpty)
-                        const EmptyPanel(
-                          icon: Icons.desktop_windows_outlined,
-                          title: 'No paired PCs nearby',
-                          description:
-                              'Pair a PC in Nearby PCs and start hosting on Windows.',
-                        )
-                      else ...[
-                        DropdownButton<String>(
-                          isExpanded: true,
-                          value: selected?.id,
-                          hint: const Text('Choose a paired PC'),
-                          onChanged: _sending || _deliveryPc != null
-                              ? null
-                              : (id) => setState(() => _selected = id),
-                          items: [
-                            for (final pc in available)
-                              DropdownMenuItem(
-                                value: pc.id,
-                                child: Text(pc.name),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        FilledButton.icon(
-                          onPressed: _sending || selected == null
-                              ? null
-                              : () => _send(selected),
-                          icon: const Icon(Icons.send_outlined),
-                          label: Text(_sending ? 'Sending…' : 'Send to PC'),
-                        ),
-                      ],
-                    ];
-                  },
-                ),
-                if (_sending) ...[
-                  const SizedBox(height: 12),
-                  const LinearProgressIndicator(),
-                ],
-                for (final error in _errors)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      error,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-              ],
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: _sending ? null : () => context.pop(),
-                child: Text(_complete ? 'Done' : 'Cancel'),
-              ),
-            ],
+      child: MobilePage(
+        title: const Text('Send to PC'),
+        children: [
+          MobileHeader(
+            icon: Icons.ios_share_rounded,
+            title: _complete && hasContents
+                ? 'Share sent'
+                : 'Review your share',
+            detail: _complete && hasContents
+                ? 'Your share reached Windows.'
+                : 'Check the contents and choose a destination.',
           ),
-        ),
+          const SizedBox(height: 14),
+          if (items.issue case final issue?) ...[
+            EmptyPanel(
+              icon: Icons.info_outline,
+              title: 'Share details',
+              description: issue,
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (hasContents) ...[
+            if (items.text case final text?) ...[
+              PcPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SectionTitle('Clipboard text'),
+                    const SizedBox(height: 8),
+                    Text(text, maxLines: 5, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            for (final file in items.files) ...[
+              DeviceTile(
+                icon: Icons.insert_drive_file_outlined,
+                title: file.name,
+                detail: _queued.contains(file.id) ? 'Queued' : 'Shared file',
+              ),
+              const SizedBox(height: 8),
+            ],
+            const SizedBox(height: 8),
+            ...targets.when(
+              loading: () => [const LinearProgressIndicator()],
+              error: (_, _) => [const Text('Could not load paired PCs.')],
+              data: (available) {
+                final chosen = _deliveryPc ?? _selected ?? active?.id;
+                final selected =
+                    available.where((pc) => pc.id == chosen).firstOrNull ??
+                    (_deliveryPc == null && available.length == 1
+                        ? available.single
+                        : null);
+                return [
+                  if (_complete) ...[
+                    if (_queued.isNotEmpty)
+                      Text(
+                        '${_queued.length} file${_queued.length == 1 ? '' : 's'} queued. Follow progress in Files.',
+                      ),
+                    if (_textSent)
+                      const Text('Text copied to the Windows clipboard.'),
+                  ] else if (available.isEmpty)
+                    const EmptyPanel(
+                      icon: Icons.desktop_windows_outlined,
+                      title: 'No paired PCs nearby',
+                      description:
+                          'Pair a PC in Nearby PCs and start hosting on Windows.',
+                    )
+                  else ...[
+                    const SectionTitle('Destination PC'),
+                    const SizedBox(height: 4),
+                    DropdownButton<String>(
+                      isExpanded: true,
+                      value: selected?.id,
+                      hint: const Text('Choose a paired PC'),
+                      onChanged: _sending || _deliveryPc != null
+                          ? null
+                          : (id) => setState(() => _selected = id),
+                      items: [
+                        for (final pc in available)
+                          DropdownMenuItem(value: pc.id, child: Text(pc.name)),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: _sending || selected == null
+                          ? null
+                          : () => _send(selected),
+                      icon: const Icon(Icons.send_outlined),
+                      label: Text(_sending ? 'Sending…' : 'Send to PC'),
+                    ),
+                  ],
+                ];
+              },
+            ),
+            if (_sending) ...[
+              const SizedBox(height: 12),
+              const LinearProgressIndicator(),
+            ],
+            for (final error in _errors)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: MobileNotice(error, error: true),
+              ),
+          ],
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: _sending ? null : () => context.pop(),
+            child: Text(_complete ? 'Done' : 'Cancel'),
+          ),
+        ],
       ),
     );
   }

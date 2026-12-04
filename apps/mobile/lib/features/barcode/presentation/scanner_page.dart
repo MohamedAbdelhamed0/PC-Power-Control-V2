@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pc_power_ui/pc_power_ui.dart';
 
+import '../../../ui/mobile_widgets.dart';
 import '../../connection/controller/connection_controller.dart';
 import '../../connection/domain/connection.dart';
 import '../../discovery/domain/discovery.dart';
@@ -58,86 +59,84 @@ class _ScannerPageState extends ConsumerState<ScannerPage> {
     final connected =
         connection.phase == ConnectionPhase.connected &&
         ref.read(connectionProvider.notifier).activePc?.id == pc?.id;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Barcode scanner')),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-          children: [
-            if (pc == null)
-              const SectionTitle(
-                'Scan on this phone',
-                description: 'Scans are saved to history on this phone.',
-              )
-            else ...[
-              DeviceTile(
-                icon: Icons.desktop_windows_outlined,
-                title: pc.name,
-                detail: !connected
-                    ? 'Disconnected • scans stay on this phone'
-                    : connection.barcodeAvailable
-                    ? 'Connected • enable the receiver on Windows'
-                    : 'Update PC Power Control on Windows to receive scans',
-              ),
+    return MobilePage(
+      title: const Text('Barcode scanner'),
+      children: [
+        MobileHeader(
+          icon: Icons.qr_code_scanner_rounded,
+          title: pc?.name ?? 'Scan on this phone',
+          detail: pc == null
+              ? 'Scans are saved to history on this phone.'
+              : !connected
+              ? 'Scans stay on this phone while the PC is offline.'
+              : connection.barcodeAvailable
+              ? 'Enable the receiver on Windows and focus the destination field.'
+              : 'Update PC Power Control on Windows to receive scans.',
+          status: pc == null
+              ? null
+              : connected
+              ? 'Connected'
+              : 'PC disconnected',
+          active: connected,
+        ),
+        const SizedBox(height: 16),
+        if (_cameraOpen) ...[
+          const MobileNotice(
+            'Center one barcode or QR code in the frame.',
+            icon: Icons.center_focus_strong_rounded,
+          ),
+          const SizedBox(height: 12),
+          CameraScanView(onCaptured: _save),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: () => setState(() => _cameraOpen = false),
+            child: const Text('Cancel scan'),
+          ),
+        ] else if (_saving) ...[
+          const LinearProgressIndicator(),
+          const SizedBox(height: 12),
+          const Text('Saving scan and checking delivery…'),
+        ] else if (_unsaved case final unsaved?) ...[
+          const EmptyPanel(
+            icon: Icons.error_outline_rounded,
+            title: 'Couldn’t save the scan',
+            description: 'Free up space if needed, then try saving again.',
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () => _save(unsaved),
+            child: const Text('Save scan again'),
+          ),
+          OutlinedButton(
+            onPressed: () => setState(() => _unsaved = null),
+            child: const Text('Discard scan'),
+          ),
+        ] else ...[
+          if (_last case final scan?) ...[
+            const SectionTitle('Last scan'),
+            const SizedBox(height: 8),
+            ScanHistoryTile(scan: scan),
+            if (!_deliverySaved) ...[
+              const SizedBox(height: 8),
+              const Text('The delivery result could not be saved in history.'),
             ],
             const SizedBox(height: 16),
-            if (_cameraOpen) ...[
-              const Text('Point the camera at one barcode or QR code.'),
-              const SizedBox(height: 12),
-              CameraScanView(onCaptured: _save),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: () => setState(() => _cameraOpen = false),
-                child: const Text('Cancel scan'),
-              ),
-            ] else if (_saving) ...[
-              const LinearProgressIndicator(),
-              const SizedBox(height: 12),
-              const Text('Saving scan and checking delivery…'),
-            ] else if (_unsaved case final unsaved?) ...[
-              const EmptyPanel(
-                icon: Icons.error_outline_rounded,
-                title: 'Couldn’t save the scan',
-                description: 'Free up space if needed, then try saving again.',
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => _save(unsaved),
-                child: const Text('Save scan again'),
-              ),
-              OutlinedButton(
-                onPressed: () => setState(() => _unsaved = null),
-                child: const Text('Discard scan'),
-              ),
-            ] else ...[
-              if (_last case final scan?) ...[
-                ScanHistoryTile(scan: scan),
-                if (!_deliverySaved) ...[
-                  const SizedBox(height: 8),
-                  const Text(
-                    'The delivery result could not be saved in history.',
-                  ),
-                ],
-                const SizedBox(height: 16),
-              ],
-              FilledButton.icon(
-                onPressed: () => setState(() => _cameraOpen = true),
-                icon: const Icon(Icons.qr_code_scanner_rounded),
-                label: Text(_last == null ? 'Open camera' : 'Scan next code'),
-              ),
-            ],
-            if (!_cameraOpen) ...[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () => context.push<void>('/scan-history'),
-                icon: const Icon(Icons.history_rounded),
-                label: const Text('Scan history'),
-              ),
-            ],
           ],
-        ),
-      ),
+          FilledButton.icon(
+            onPressed: () => setState(() => _cameraOpen = true),
+            icon: const Icon(Icons.qr_code_scanner_rounded),
+            label: Text(_last == null ? 'Open camera' : 'Scan next code'),
+          ),
+        ],
+        if (!_cameraOpen) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => context.push<void>('/scan-history'),
+            icon: const Icon(Icons.history_rounded),
+            label: const Text('Scan history'),
+          ),
+        ],
+      ],
     );
   }
 }

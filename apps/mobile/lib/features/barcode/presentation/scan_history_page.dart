@@ -1,15 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pc_power_ui/pc_power_ui.dart';
 
+import '../../../ui/mobile_widgets.dart';
 import '../controller/scan_controller.dart';
 import '../domain/scan.dart';
 
-class ScanHistoryPage extends ConsumerWidget {
+class ScanHistoryPage extends ConsumerStatefulWidget {
   const ScanHistoryPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ScanHistoryPage> createState() => _ScanHistoryPageState();
+}
+
+class _ScanHistoryPageState extends ConsumerState<ScanHistoryPage> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final history = ref.watch(scanEntriesProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Scan history')),
@@ -32,26 +48,100 @@ class ScanHistoryPage extends ConsumerWidget {
               ),
             ],
           ),
-          data: (scans) => scans.isEmpty
-              ? ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: const [
-                    EmptyPanel(
-                      icon: Icons.history_rounded,
-                      title: 'No scans yet',
-                      description: 'Scanned codes will appear here.',
-                    ),
-                  ],
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: scans.length,
-                  itemBuilder: (_, index) =>
-                      ScanHistoryTile(scan: scans[index]),
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                ),
+          data: _history,
         ),
       ),
+    );
+  }
+
+  Widget _history(List<ScanEntry> scans) {
+    final filtered = _query.isEmpty
+        ? scans
+        : scans
+              .where(
+                (scan) =>
+                    scan.text.toLowerCase().contains(_query) ||
+                    scan.format.toLowerCase().contains(_query) ||
+                    (scan.pcName?.toLowerCase().contains(_query) ?? false),
+              )
+              .toList();
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final inset = ((constraints.maxWidth - 600) / 2)
+            .clamp(16.0, double.infinity)
+            .toDouble();
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(inset, 8, inset, 12),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    MobileHeader(
+                      icon: Icons.history_rounded,
+                      title:
+                          '${scans.length} saved ${scans.length == 1 ? 'scan' : 'scans'}',
+                      detail:
+                          'Codes and delivery results are stored on this phone.',
+                    ),
+                    if (scans.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _search,
+                        textInputAction: TextInputAction.search,
+                        onChanged: (value) =>
+                            setState(() => _query = value.trim().toLowerCase()),
+                        decoration: InputDecoration(
+                          labelText: 'Search scans',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: _search.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Clear search',
+                                  onPressed: () => setState(() {
+                                    _search.clear();
+                                    _query = '';
+                                  }),
+                                  icon: const Icon(Icons.close_rounded),
+                                ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(inset, 0, inset, 28),
+              sliver: filtered.isEmpty
+                  ? SliverToBoxAdapter(
+                      child: scans.isEmpty
+                          ? const EmptyPanel(
+                              icon: Icons.qr_code_scanner_rounded,
+                              title: 'No scans yet',
+                              description: 'Scanned codes will appear here.',
+                            )
+                          : const EmptyPanel(
+                              icon: Icons.search_off_rounded,
+                              title: 'No matching scans',
+                              description:
+                                  'Try a different code, format, or PC name.',
+                            ),
+                    )
+                  : SliverList.separated(
+                      itemCount: filtered.length,
+                      itemBuilder: (_, index) =>
+                          ScanHistoryTile(scan: filtered[index]),
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -115,7 +205,30 @@ class ScanHistoryTile extends StatelessWidget {
             active: scan.delivery == ScanDelivery.typed,
           ),
           const SizedBox(height: 8),
-          SelectableText(scan.text.isEmpty ? '(Empty code)' : scan.text),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: SelectableText(
+                  scan.text.isEmpty ? '(Empty code)' : scan.text,
+                  style: const TextStyle(fontFamily: PcPowerTheme.mono),
+                ),
+              ),
+              if (scan.text.isNotEmpty)
+                IconButton(
+                  tooltip: 'Copy code',
+                  icon: const Icon(Icons.copy_outlined),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: scan.text));
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Code copied')),
+                      );
+                    }
+                  },
+                ),
+            ],
+          ),
           const SizedBox(height: 8),
           Text(
             [scan.format, ?scan.pcName, '$day $time'].join(' · '),
